@@ -156,6 +156,8 @@ class TestPrepupdCmd(test.TestCase):
         self.cmd.execute(args, self.cfg)
         self.assertTrue(obag.is_dir())
         self.assertTrue((obag/"metadata").is_dir())
+        self.assertTrue((obag/"data").is_dir())
+        self.assertEqual(len(list((obag/'data').iterdir())), 0)
 
     def test_pdrid(self):
         obag = self.workdir/"mds2-7223"
@@ -165,6 +167,8 @@ class TestPrepupdCmd(test.TestCase):
         self.cmd.execute(args, self.cfg)
         self.assertTrue(obag.is_dir())
         self.assertTrue((obag/"metadata").is_dir())
+        self.assertTrue((obag/"data").is_dir())
+        self.assertEqual(len(list((obag/'data').iterdir())), 0)
         
 
         

@@ -126,8 +126,8 @@ def execute(args, config: Mapping=None, log: Logger=None):
         raise CommandFailure(args.cmd, "Output bag already exists: "+outbag, 2)
 
     if 'headbag_cache' not in repocfg:
-        cdir = tempfile.TemporaryDirectory(args.workdir, prefix=f"_headbags.{args.aipid}.")
-        repocfg['headbag_cache'] = cdir
+        cdir = tempfile.TemporaryDirectory(dir=str(args.workdir), prefix=f"_headbags.{aipid}.")
+        repocfg['headbag_cache'] = cdir.name
 
     try:
         svc = UpdatePrepService(repocfg)
@@ -175,7 +175,7 @@ def lookup_latest(pdrid, aipid, args, repocfg):
         if not pdrid:
             pdrid = nerd.get("@id")
         if not aipid:
-            aipid = arkpfxre.sub('', nerd.get('ediid'))
+            aipid = nerd.get("pdr:aipid") or arkpfxre.sub('', nerd.get('ediid'))
         
     return (pdrid, aipid, version)
 
