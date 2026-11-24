@@ -25,6 +25,7 @@ from nistoar.pdr.utils.prov import Agent
 from nistoar.midas.cli import get_agent
 from nistoar.base.config import ConfigurationException
 from nistoar.base import config as cfgmod
+from . import prepupd
 
 default_name = "pub"
 help = "manage SIPs for publishing"
@@ -143,6 +144,7 @@ def load_into(subparser: argparse.ArgumentParser, current_dests: list=None, as_c
     if not as_cmd:
         as_cmd = default_name
     out = PubCmd(as_cmd, subparser)
+    out.load_subcommand(prepupd)
     # out.load_subcommand(status)
     return out
 
