@@ -1,4 +1,4 @@
-import sys, os, json, pdb, logging, tempfile, zipfile, shutil, time, re
+import sys, os, json, logging, tempfile, zipfile, shutil, time, re
 from pathlib import Path
 import unittest as test
 
