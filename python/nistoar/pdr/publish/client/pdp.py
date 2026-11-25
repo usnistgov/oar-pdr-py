@@ -14,7 +14,7 @@ The clients provided here interact with services implemented in
 :py:mod:`nistoar.pdr.publish.service.wsgi.pdp`.  
 """
 import json, re
-from typing import Mapping, List
+from typing import Mapping, List, Union
 from pathlib import Path
 
 import requests
@@ -126,6 +126,21 @@ class PDPPublishingClient:
         # not yet implemented
         return None
 
+    def _get_certificate(self, certdir: Union[Path,str], profname: str):
+        """
+        return a tuple containing a certificate and key to use to authenticate to the service with.
+
+        This can be overridden by a subclass to customize the matching of profiles to certificates.
+
+        :param Path|str certdir: the path to a directory containing certificates and keys for 
+                                 multiple profiles
+        :param str     profname: the name for the client profile desired.  (A profile usually maps 
+                                 to a user-role combination.)
+        :raises ClientAuthProfileNotFound:  if a matching certificate could not be found
+        :returns:  a 2-tuple containing the certificate and key
+        """
+        return get_client_cert_pair(certdir, profname)
+
     def _handle_request(self, meth="GET", sipid: str=None, path: str=None, input: Mapping=None):
         url = self.baseurl
         if path:
@@ -140,7 +155,11 @@ class PDPPublishingClient:
 
         # set up authentication
         kwargs = {}
-        if self.authcfg.get('client_cert'):
+        if self.authcfg.get('cert_dir'):
+            # configured to send X.509 certificate; choose the configured profile
+            kwargs['cert'] = self._get_certificate(self.authcfg['cert_dir'],
+                                                   self.authcfg.get('default_profile', 'default'))
+        elif self.authcfg.get('client_cert'):
             # configured to send X.509 certificate
             kwargs['cert'] = (self.authcfg['client_cert'], self.athcfg['client_key'])
         elif self.authcfg.get('auth_key'):
@@ -341,6 +360,20 @@ class PDPPublishingClient:
              status to address the issue.
         """
         return self._handle_request("GET", sipid, sipid+"/:status")  # may raise exception
+
+    def sip_is_open(self, sipid: str):
+        """
+        return True if there exists an unpublished SIP submitted to the server.
+
+        An SIP is considered open if its status state is anything other than "notfound" or "published".
+        """
+        try:
+            stat = self.get_status(sipid)
+            if stat.get('state') in ['not found', 'published']:
+                return False
+            return True
+        except SIPNotFoundError:
+            return False
 
     def delete(self, sipid: str):
         """
@@ -555,4 +588,44 @@ class PDPPublishingClient:
                   service is down.
         """
         return self._create(resmd, True)
+
+class ClientAuthProfileNotFound(Exception):
+
+    def __init__(self, message: str, certdir, cert, key):
+        """
+        create the exception.
+
+        :param str      message:  the message describing what could not be found
+        :param str|Path certdir:  the path to the certificate directory that could not be found
+        :param str|Path    cert:  the path to the certificate file that could not be found
+        :param str|Path     key:  the path to the private key file that could not be found
+        """
+        super(ClientAuthProfileNotFound, self).__init__(message)
+        self.certdir = certdir
+        self.cert    = cert
+        self.key     = key
+
+def get_client_cert_pair(certdir: Union[Path,str], profname: str):
+    """
+    return the paths to the client certificate and associated private key for a given profile.
+
+    This implementation will look in the ``certdir`` directory for a pair of files with base-names 
+    matching ``profname`` and with `.crt.pem` and `.key.pem` extensions.  
+    """
+    if not isinstance(certdir, Path):
+        certdir = Path(str(certdir))
+    if not certdir.is_dir():
+        raise ClientAuthProfileNotFound("Authentication profile directory not found: "+str(certdir), certdir)
+            
+    key = certdir/f"{profname}.key.pem"
+    cert = certdir/f"{profname}.crt.pem"
+
+    if not cert.is_file():
+        raise ClientAuthProfileNotFound(f"No certificate matching profile {profname} found in {certdir}",
+                                        cert=cert)
+    if not key.is_file():
+        raise ClientAuthProfileNotFound(f"No private key found for {profname} certificate found in {certdir}",
+                                        key=key)
+
+    return (str(cert), str(key))
 
