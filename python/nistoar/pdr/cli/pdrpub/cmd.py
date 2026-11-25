@@ -15,8 +15,8 @@ from nistoar.base import config as cfgmod
 from nistoar.base.config import ConfigurationException
 from nistoar.pdr.utils import cli
 from nistoar.pdr import def_etc_dir
-# from . import initupd
-from nistoar.pdr.publish.cmd import prepupd
+from . import initupd, validate
+# from nistoar.pdr.publish.cmd import prepupd
 
 description = \
 """run a publishing operation via the PDP service.
@@ -46,7 +46,8 @@ def main(cmdname, args):
     argparser = define_prog_opts(cmdname, description, epilog)
     pdrpub = PDRPubSuite(cmdname, default_conf_file, argparser)
 
-    # pdrpub.load_subcommand(prepupd)
+    pdrpub.load_subcommand(initupd)
+    pdrpub.load_subcommand(validate)
 
     pdrpub.execute(args)
     return args

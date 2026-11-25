@@ -1,5 +1,5 @@
 """
-test common pubpdr command functions
+test pdrpub command initupd
 """
 import os, sys, logging, argparse, pdb, time, json, shutil, tempfile, re
 import unittest as test
