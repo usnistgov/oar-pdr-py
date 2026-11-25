@@ -143,15 +143,6 @@ class TestInitupdCommand(test.TestCase):
         self.assertIsNone(args.tmpdir)
         self.assertFalse(args.skip_sip_check)
 
-    def test_determine_sipid(self):
-        self.assertEqual(initupd.determine_sipid("mds2-3205"), "mds2:3205")
-        self.assertEqual(initupd.determine_sipid("mds3-5205"), "mds3:5205")
-        self.assertEqual(initupd.determine_sipid("mds3-5205-vx"), "mds3:5205-vx")
-        self.assertEqual(initupd.determine_sipid("mds0is2832"), "mds0is2832")
-        self.assertEqual(initupd.determine_sipid("19A9D7193F868BDDE0531A57068151D21431"), "mds2:1431")
-        self.assertEqual(initupd.determine_sipid("19A9D7193F868BDDE0531A57068151DF243"), "mds2:0243")
-
-        
     def test_aipid(self):
         obag = self.workdir/'sip'
         args = self.cmd.parse_args(f"-q initupd -G -A mds2-7223 {str(obag)}".split())

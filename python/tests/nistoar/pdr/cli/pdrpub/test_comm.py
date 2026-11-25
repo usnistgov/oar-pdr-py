@@ -94,7 +94,7 @@ class TestPubpdrCommonFunctionns(test.TestCase):
         self.assertTrue(comm.sip_is_open("mds2-4000", cli))
 
     @mock.patch('nistoar.pdr.publish.client.pdp.requests.request', side_effect=mock_get_status_false)
-    def test_sip_is_open_true(self, get):
+    def test_sip_is_open_false(self, get):
         cli = comm.create_pdp_client(self.args, self.cfg)
         self.assertFalse(comm.sip_is_open("mds2-4000", cli))
 
@@ -103,6 +103,15 @@ class TestPubpdrCommonFunctionns(test.TestCase):
         cli = comm.create_pdp_client(self.args, self.cfg)
         self.assertFalse(comm.sip_is_open("mds2-4000", cli))
 
+    def test_determine_sipid(self):
+        self.assertEqual(comm.determine_sipid("mds2-3205"), "mds2:3205")
+        self.assertEqual(comm.determine_sipid("mds3-5205"), "mds3:5205")
+        self.assertEqual(comm.determine_sipid("mds3-5205-vx"), "mds3:5205-vx")
+        self.assertEqual(comm.determine_sipid("mds0is2832"), "mds0is2832")
+        self.assertEqual(comm.determine_sipid("19A9D7193F868BDDE0531A57068151D21431"), "mds2:1431")
+        self.assertEqual(comm.determine_sipid("19A9D7193F868BDDE0531A57068151DF243"), "mds2:0243")
+
+        
         
         
 

@@ -121,7 +121,7 @@ def execute(args, config: Mapping=None, log: Logger=None):
     try:
         # unpack headbag for the last published version
         pdrid, aipid, version = prepupd.execute(args, config, log)
-        sipid = determine_sipid(aipid)
+        sipid = pdrpub.determine_sipid(aipid)
 
         # figure out the name of the unpacked bag
         srcbag = args.outdir / (args.bagname or aipid)
@@ -195,24 +195,4 @@ def check_if_open(sipid, args, config):
                              str(ex), 5) from ex
     except Exception as ex:
         raise CommandFailure(args.cmd, "Unexpected error while fetching SIP status: "+str(ex), 1) from ex
-
-def determine_sipid(aipid):
-    """
-    construct an appropriate SIP identifier for the given AIP ID.  
-
-    If an appropriately transformed ID can not be formed, the original AIP ID will be returned
-    """
-    m = re.search(r'^[0-9A-F]{32}(\d{3,4})$', aipid)
-    if m:
-        # this is an old-style UUID-based AIP ID
-        recno = m.group(1)
-        if len(recno) < 4:
-            recno = "0"+recno
-        return "mds2:"+recno
-
-    if '-' in aipid:
-        # PDR ID-derived AIP ID
-        return re.sub(r'\-', ':', aipid, 1)
-
-    return aipid
 

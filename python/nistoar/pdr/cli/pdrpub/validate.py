@@ -8,9 +8,8 @@ from pathlib import Path
 
 from nistoar.base.config import ConfigurationException
 from nistoar.pdr import find_etc_dir
-from nistoar.pdr.utils.io import read_json, NERDError
-from nistoar.pdr.preserve.bagit.bag import NISTBag
 from nistoar.pdr.utils.cli import CommandFailure, explain
+from nistoar.pdr.cli.pdrpub import comm as pdrpub
 import nistoar.nerdm.validate as val
 
 default_name = "validate"
@@ -80,34 +79,7 @@ def execute(args, config: Mapping=None, log: Logger=None):
     if not os.path.isdir(schemadir):
         raise CommandFailure(args.cmd, schemadir+": schema dir does not exist as a directory", 8)
 
-    nerd = None
-    if not os.path.exists(args.sip):
-        raise CommandFailure(args.cmd, f"{args.sip}: SIP not found", 3)
-    if args.sip.endswith(".json"):
-        if not os.path.isfile(args.sip):
-            raise CommandFailure(args.cmd, f"{args.sip}: not a file", 3)
-        try:
-            nerd = read_json(args.sip)
-        except ValueError as ex:
-            raise CommandFailure(args.cmd, f"{args.sip}: JSON syntax error: {str(ex)}", 1) from ex
-        except Exception as ex:
-            raise CommandFailure(args.cmd, f"{args.sip}: failed to read: {str(ex)}", 3) from ex
-
-    else:
-        if not os.path.isdir(args.sip):
-            raise CommandFailure(args.cmd, f"{args.sip}: not an SIP bag: not a directory", 3)
-        bag = NISTBag(args.sip)
-        if not os.path.isfile(bag.nerd_file_for('')):
-            raise CommandFailure(args.cmd, f"{args.sip}: does not look like an SIP bag: " +
-                                 "missing metadata/nerdm.json", 3)
-        try:
-            nerd = bag.nerdm_record(True)
-        except Exception as ex:
-            if isinstance(ex, NERDError) and isinstance(ex.cause, ValueError):
-                raise CommandFailure(args.cmd, f"{args.sip}: JSON syntax error: {str(ex.cause)}", 1)
-            raise CommandFailure(args.cmd, f"{args.sip}: Trouble extracting NERDm metadata: "+
-                                 str(ex), 3)
-
+    nerd = pdrpub.load_local_nerdm(args.sip, args.cmd)
     results = val.validate(nerd, schemadir, strict=True)
     if results:
         results = uniquify_errors(results)
