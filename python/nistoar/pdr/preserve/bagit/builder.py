@@ -2077,7 +2077,9 @@ class BagBuilder(PreservationSystem):
         else:
             cfg = repocfg
         svccfg = cfg.get(which)
-        if isinstance(svccfg, str) or svccfg is None:
+        if not svccfg:
+            raise ConfigurationException("finalize_URLs(): repo_access: no endpoint configured for "+which)
+        if isinstance(svccfg, str):
             return svccfg
         elif isinstance(svccfg, Mapping):
             return svccfg.get('service_endpoint')
