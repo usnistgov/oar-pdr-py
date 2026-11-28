@@ -54,9 +54,9 @@ def load_into(subparser: argparse.ArgumentParser, current_dests: list=None, as_c
                         "more complex interactions while updating.  If not provided, the representation "+
                         "will be written to a directory named after the DAP's AIP identifier")
     p.add_argument("-A", "--aipid", action='store_true', dest='is_aipid',
-                   help="the AIP identifier of the published dataset to create the bag for")
+                   help="interpret the specified identifier as an AIP identifier")
     p.add_argument("-P", "--pdrid", action='store_true', dest='is_pdrid',
-                   help="the PDR identifier of the published dataset.  It must begin with "+
+                   help="interpret the specified identifier as a PDR identifier.  It must begin with "+
                         "'ark:/'")
     p.add_argument("-G", "--ignore-sip-state", action='store_true', dest='skip_sip_check',
                    help="skip a check to ensure that there isn't currently an open SIP registered " +
