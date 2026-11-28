@@ -75,6 +75,9 @@ def make_pdp_uwsgi_script(workdir: Path, storedir: Path):
             'metadata_service': {
                 'service_endpoint': "http://localhost:9991/"
             },
+            'landing_page_service': {
+                'service_endpoint': "https://pdr.net/od/id"
+            },
             "store_dir": str(storedir),
             'restricted_store_dir': str(storedir),
             'headbag_cache': str(cachedir)

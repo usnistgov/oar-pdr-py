@@ -13,7 +13,8 @@ from nistoar.pdr.exceptions import IDNotFound, PDRServerError
 from nistoar.pdr.cli.pdrpub import comm as pdrpub
 from nistoar.pdr.preserve.bagit.builder import BagBuilder
 from nistoar.base.config import NORMAL
-from nistoar.pdr.publish import SIPNotFoundError, UnauthorizedPublishingRequest, PDRServiceException
+from nistoar.pdr.publish import (SIPNotFoundError, UnauthorizedPublishingRequest, 
+                                 PDRServiceException, SIPConflictError)
 
 default_name = "update"
 help = "send local SIP metadata to the server"
@@ -48,6 +49,10 @@ def load_into(subparser: argparse.ArgumentParser, current_dests: list=None, as_c
                    help="the path to the local representation of the SIP.  If the name ends with '.json', "+
                         "it refers a single NERDm JSON file with DIRorJSONFILE. "+
                         "Otherwise, it must refer to an SIP metadat bag directory.")
+    p.add_argument("-f", "--finalize", action='store_true', dest='finalize',
+                   help="Assume that the metadata being submitted establishes a complete SIP and that "+
+                        "no more updates will be made, and apply any additional updates necessary for "+
+                        "publication.  This is equivalent to the finalize command.")
     p.add_argument("-p", "--publish", action='store_true', dest='publish',
                    help="Assume that the metadata being submitted establishes a complete SIP and that "+
                         "no more updates will be made, and commit the SIP for preservation and publication")
@@ -84,6 +89,10 @@ def execute(args, config: Mapping=None, log: Logger=None):
     cli = pdrpub.create_pdp_client(args, config)
     try:
         nerd = cli.update_sip(nerd)
+        if args.finalize:
+            if not nerd.get("pdr:sipid"):
+                raise RuntimeError("pdr:sipid not set in SIP")
+            nerd = cli.finalize(nerd["pdr:sipid"])
         if args.publish:
             if not nerd.get("pdr:sipid"):
                 raise RuntimeError("pdr:sipid not set in SIP")

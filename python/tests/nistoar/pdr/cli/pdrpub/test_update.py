@@ -141,10 +141,12 @@ class TestInitupdCommand(test.TestCase):
         args = self.cmd.parse_args("-q update -p sip.json".split())
         self.assertEqual(args.sip, "sip.json")
         self.assertTrue(args.publish)
+        self.assertFalse(args.finalize)
 
-        args = self.cmd.parse_args("-q update mds3-9999".split())
+        args = self.cmd.parse_args("-q update -f mds3-9999".split())
         self.assertEqual(args.sip, "mds3-9999")
         self.assertFalse(args.publish)
+        self.assertTrue(args.finalize)
 
     def test_update_fromfile(self):
         pdpsrvdir = Path(tmpdir.name)/"publish"/"pdp0"
@@ -158,10 +160,10 @@ class TestInitupdCommand(test.TestCase):
         srvsip = pdpsrvdir/"sipbags"/sipid
         self.assertFalse(srvsip.exists())
 
-        args = self.cmd.parse_args(f"-q update {locsip}".split())
+        args = self.cmd.parse_args(f"-q update -f {locsip}".split())
         self.cmd.execute(args, self.cfg)
         self.assertTrue(locsip.is_file())
-        self.assertFalse(srvsip.is_dir())
+        self.assertTrue(srvsip.is_dir())
 
         nerd = read_nerd(locsip)
         self.assertEqual(nerd['pdr:sipid'], sipid)
