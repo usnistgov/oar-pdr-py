@@ -625,7 +625,7 @@ class PDPPublishingClient:
                   can occur if the `service_endpoint` configuration paramter is incorrect, or if the
                   service is down.
         """
-        return self._create(resmd, True)
+        return self._sendmd(resmd, True, True)
 
 class ClientAuthProfileNotFound(Exception):
 
