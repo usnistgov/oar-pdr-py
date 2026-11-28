@@ -3,12 +3,15 @@ a module of common functions for use by pubpdr subcommands
 """
 import os, re
 from argparse import ArgumentParser
+from typing import Mapping
+from logging import Logger
 
 from nistoar.pdr.publish.client.pdp import PDPPublishingClient
 from nistoar.pdr.utils.cli import CommandFailure
-from nistoar.pdr.utils.io import read_json, NERDError
+from nistoar.pdr.utils.io import read_json, write_json, NERDError
 from nistoar.pdr.publish import SIPNotFoundError
 from nistoar.pdr.preserve.bagit.bag import NISTBag
+from nistoar.pdr.preserve.bagit.builder import BagBuilder
 
 def create_pdp_client(args, config):
     pubcfg = config["publish_service"] if "publish_service" in config else config
@@ -97,3 +100,94 @@ def determine_sipid(aipid):
 
     return aipid
 
+def update_local_sip(nerd: Mapping, sippath: str, log: Logger):
+    """
+    Use the given NERDm Resrouce record update a local SIP.  
+
+    If the specified SIP path can point either to a JSON file (which must include the ".json" 
+    extension) or to a bag's root directory.
+
+    :param str    nerd:  the NERDm Resource Record
+    :param str sippath:  the path to the local SIP to update
+    :param Logger  log:  a logger to send messages to about what is getting updated.  
+    """
+    if sippath.endswith(".json"):
+        log.info("Refreshing local SIP record, %s", sippath)
+        try:
+            write_json(nerd, sippath)
+        except Exception as ex:
+            raise CommandFailure(args.cmd,
+                                 f"Failed to write metadata to {args.sip}: {str(ex)}", 1) from ex
+
+    else:
+        # writing NERDm to an SIP bag
+        log.info("Refreshing local SIP bag, %s", sippath)
+        try:
+            update_local_bag(nerd, sippath, log)
+        except CommandFailure as ex:
+            raise
+        except Exception as ex:
+            log.exception("Unexpected failure: %s", str(ex))
+            log.warning("Unexpected failure may have left local SIP in partially updated state")
+            raise 
+
+def update_local_bag(nerd: Mapping, bagdir: str, log: Logger):
+    """
+    Use the given NERDm Resrouce record update a local SIP bag
+
+    :param str   nerd:  the NERDm Resource Record
+    :param str bagdir:  the path to the local SIP bag to update
+    :param Logger log:  a logger to send messages to about what is getting updated.  
+    """
+    bagb = BagBuilder.forBag(bagdir)
+    assert os.path.isdir(bagb.bagdir)
+
+    # create a look up for file components in the nerdm record
+    filecomps = {}
+    nonfiles = []
+    for comp in nerd.get('components', []):
+        if 'filepath' in comp:
+            filecomps[comp['filepath']] = comp
+        else:
+            nonfiles.append(comp)
+
+    # set resource level metadata
+    if nonfiles:
+        nerd['components'] = nonfiles
+    elif 'components' in nerd:
+        del nerd['components']
+    bagb.replace_metadata_for('', nerd)
+
+    # now iterate through the file components in the bag to determine if it
+    # should get updated or removed
+    delcolls = []     # collections to delete
+    for fp in bagb.bag.iter_data_components():
+        if fp in filecomps:
+            what = "folder" if nrdutil.is_type(filecomps[fp], "Subcollection") else "file"
+            log.log(NORMAL, "Refreshing %s metadata for %s", what, fp)
+            bagb.replace_metadata_for(fp, filecomps[fp])
+        else:
+            # to be deleted
+            oldnerd = bagb.bag.nerd_metadata_for(self, fp)
+            if nrdutil.is_type(oldnerd, "Subcollection"):
+                # wait to delete a collection in case it's not empty
+                if not oldnerd.get('filepath'):
+                    oldnerd['filepath'] = fp
+                delcolls.append(fp)
+            else:
+                # it's a file; delete it
+                log.info("Removing file, %s", fp)
+                bagb.remove_component(fp)
+
+    for comp in delcolls:
+        try:
+            fp = next(bagb.bag.iter_data_components(comp['filepath']))
+        except StopIteration:
+            # there's nothing under this collection
+            log.info("Removing empty folder, %s", comp['filepath'])
+            bagb.remove_component(fp)
+        else:
+            # it's not empty!
+            log.warning("Server SIP is missing non-empty Subcollection component; not removing locally")
+
+        

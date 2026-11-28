@@ -217,6 +217,17 @@ class TestInitupdCommand(test.TestCase):
     def tearDown(self):
         self.tempdir.cleanup()
 
+        workdir = Path(tmpdir.name) 
+        statdir = workdir/'publish'/'pdp0'/'status'
+        if statdir.exists():     # may not due to server delay
+            for sf in [f for f in statdir.iterdir() if f.name.endswith(".json")]:
+                if sf.is_file():
+                    sf.unlink()
+        sipdir = workdir/'publish'/'pdp0'/'sipbags'
+        if sipdir.exists():     # may not due to server delay
+            for sip in [f for f in sipdir.iterdir() if f.is_dir()]:
+                shutil.rmtree(sip)
+
     def test_parse(self):
         args = self.cmd.parse_args(f"-q refresh sip mds2:8888".split())
         self.assertEqual(args.sip, "sip")
