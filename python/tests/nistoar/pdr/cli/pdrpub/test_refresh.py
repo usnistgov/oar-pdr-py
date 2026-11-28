@@ -1,5 +1,5 @@
 """
-test pdrpub command initupd
+test pdrpub command refresh
 """
 import os, sys, logging, argparse, pdb, time, json, shutil, tempfile, re
 import unittest as test
@@ -210,6 +210,9 @@ class TestInitupdCommand(test.TestCase):
         nerd = bagbldr.bag.nerd_metadata_for('')
         self.assertNotEqual(nerd['title'], 'Particle Man, Particle Man')
         
+        srvrbag = NISTBag(srvsip)
+        nerd = srvrbag.nerd_metadata_for('')
+        self.assertNotEqual(nerd['title'], 'Particle Man, Particle Man')
         
         
 

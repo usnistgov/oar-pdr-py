@@ -16,11 +16,11 @@ from nistoar.base.config import NORMAL
 from nistoar.pdr.publish import SIPNotFoundError, UnauthorizedPublishingRequest, PDRServiceException
 
 default_name = "refresh"
-help = "update the NERDm metadat in the local SIP with the version currently at the publishing service"
+help = "update the NERDm metadata in the local SIP with the version currently at the publishing service"
 description = \
 """
 This command will replace the NERDm metadata in the local cache of an SIP with the metadata currently 
-cached in the publishing service.  If there is not yet a local cahce of the SIP, you should use the 
+cached in the publishing service.  If there is not yet a local cache of the SIP, you should use the 
 initupd command to establish it.
 """
 def load_into(subparser: argparse.ArgumentParser, current_dests: list=None, as_cmd: str=None):
@@ -40,7 +40,7 @@ def load_into(subparser: argparse.ArgumentParser, current_dests: list=None, as_c
     p.add_argument("sip", metavar="DIRorJSONFILE", type=str, 
                    help="the path to the local representation of the SIP.  If the name ends with '.json', "+
                         "it refers a single NERDm JSON file with DIRorJSONFILE. "+
-                        "Otherwise, it must refer to an SIP metadat bag directory.")
+                        "Otherwise, it must refer to an SIP metadata bag directory.")
     p.add_argument("sipid", metavar="SIPID", type=str, nargs='?',
                    help="the identifier that the publishing services knows the SIP by.  This is only "+
                         "required if DIRorJSONFILE refers to a JSON file that does not exist yet.  "+
