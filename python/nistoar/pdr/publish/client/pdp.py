@@ -67,7 +67,7 @@ class PDPPublishingClient:
        to direct the server to incorporate the transfered files into the SIP.  (Only those files
        described in the NERDm metadata will be incorporated.)  Generally, calling this method is 
        not necessary as the files will otherwise be imported automatically at submission time.  
-    7. After all metadata and files have been delevered, the client can _optionally_ call 
+    7. After all metadata and files have been delivered, the client can _optionally_ call 
        :py:meth:`finalize` which applies final massaging of the SIP metadata just prior to 
        publication.  This gives the client one last look before final submission (allowing it 
        to make further updates if needed).  If not called, this finalization is applied 
@@ -260,9 +260,40 @@ class PDPPublishingClient:
                   can occur if the `service_endpoint` configuration paramter is incorrect, or if the
                   service is down.
         """
-        return self._create(resmd, False)
+        return self._sendrmd(resmd, False, True)
 
-    def _create(self, resmd: Mapping, publish: bool=False):
+    def update_sip(self, resmd: Mapping, cancreate: bool=True) -> Mapping:
+        """
+        update an SIP on the server.
+
+        Note that the server may modify metadata before saving it to ensure its compliance 
+        with the PDP SIP conventions (e.g. "pdp0", "pdp1").  
+
+        :param dict resmd:  the NERDm Resource metaadata describing the SIP to publish
+        :param bool cancreate:  If True (default), create the SIP if it doesn't exist
+        :return:  the modified NERDm description of the created SIP
+                  :rtype: Mapping
+
+        :raises PDRServiceAuthFailure:  if invalid authentication credentials were submitted or 
+                  the attempt to obtain authentication credentials fails
+        :raises UnauthorizedPublishingRequest:  if the authenticated caller is not authorized to 
+                  submit this particular SIP for publication.  Generally, users are restricted 
+                  to submitting an SIP with an SIP identifier with certain configured prefixes.  
+        :raises BadSIPInputError:  if the submitted metadata is invalid or does not describe a 
+                  valid resource to publish.  
+        :raises SIPConflictError:  if this request occurs while the SIP is already in the process of
+                  being published.  When this occurs, the user must wait until the SIP reaches 
+                  "published" status before submitting a revision.  
+        :raises PDRServerError:  if an unexpected server error occured 
+        :raises PDRServiceException:  if this client failed to connect to the remote service.  This 
+                  can occur if the `service_endpoint` configuration paramter is incorrect, or if the
+                  service is down.
+        """
+        if cancreate:
+            cancreate=None
+        return self._sendrmd(resmd, False, cancreate)
+
+    def _sendrmd(self, resmd: Mapping, publish: bool=False, assumecreate: bool=None):
         sipid = resmd.get('pdr:sipid')
         pdrid = resmd.get('@id')
         if not sipid:
@@ -271,6 +302,13 @@ class PDPPublishingClient:
                                        "'pdr:sipid' properties")
             sipid = arkpfx.sub('', pdrid)
             resmd['pdr:sipid'] = sipid
+
+        if assumecreate is not None:
+            # check the status of the SIP
+            if assumecreate and self.sip_is_open(sipid):
+                raise SIPConflictError(sipid, "SIP already exists; won't overwrite (being pedantic)")
+            if not assumecreate and not self.sip_is_open(sipid):
+                raise SIPNotFoundError(sipid, "SIP doesn't exist yet; won't create (being pedantic)")
 
         path = sipid
         if publish:
