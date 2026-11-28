@@ -23,11 +23,15 @@ def explain(log: logging.Logger, message: str, *params):
     """
     log.log(EXPLAIN, message, *params)
 
-class _MyHelpFormatter(HelpFormatter):
+class ParaHelpFormatter(HelpFormatter):
+    """
+    An argparse formatter that respects paragraph breaks in descriptions, represented by double 
+    end-of-line characters.
+    """
     def _fill_text(self, text, width, indent):
         paras = []
         for para in text.split("\n\n"):
-            paras.append(super(_MyHelpFormatter, self)._fill_text(para, width, indent))
+            paras.append(super(ParaHelpFormatter, self)._fill_text(para, width, indent))
         return "\n\n".join(paras)
 
 def define_prog_opts(progname: str, description: str=None, epilog: str=None, parser: ArgumentParser=None):
@@ -41,7 +45,7 @@ def define_prog_opts(progname: str, description: str=None, epilog: str=None, par
                             one will be created fresh and returned configured.
     """
     if not parser:
-        parser = ArgumentParser(progname, None, description, epilog, formatter_class=_MyHelpFormatter)
+        parser = ArgumentParser(progname, None, description, epilog, formatter_class=ParaHelpFormatter)
 
     morehelp = "Run '%(prog)s CMD -h' for help specifically on CMD."
     if parser.epilog:
@@ -158,7 +162,8 @@ class CommandSuite(object):
         if not cmdname:
             cmdname = cmdmod.default_name
         subparser = self._subparser_src.add_parser(cmdname, description=cmdmod.description,
-                                                   help=cmdmod.help, formatter_class=_MyHelpFormatter)
+                                                   help=cmdmod.help)
+        subparser.formatter_class = ParaHelpFormatter
         subcmd = cmdmod.load_into(subparser, self._dests, cmdname)
         
         if not subcmd:
@@ -262,6 +267,7 @@ class CLISuite(CommandSuite):
             cmdname = cmdmod.default_name
 
         subparser = self._subparser_src.add_parser(cmdname, help=cmdmod.help)
+        subparser.formatter_class = ParaHelpFormatter
         cmd = cmdmod.load_into(subparser, self._dests, cmdname)
         self._dests.update([a.dest for a in subparser._actions])
 
