@@ -10,12 +10,11 @@ from argparse import ArgumentParser
 
 from nistoar.pdr.exceptions import *
 from nistoar.pdr.publish import cmd as pub
-from nistoar.pdr.preserve import cmd as pres
 from nistoar.base import config as cfgmod
 from nistoar.base.config import ConfigurationException
 from nistoar.pdr.utils import cli
 from nistoar.pdr import def_etc_dir
-from . import initupd, validate, refresh, update
+from . import initupd, validate, refresh, update, finalize, publish
 # from nistoar.pdr.publish.cmd import prepupd
 
 description = \
@@ -50,6 +49,8 @@ def main(cmdname, args):
     pdrpub.load_subcommand(validate)
     pdrpub.load_subcommand(refresh)
     pdrpub.load_subcommand(update)
+    pdrpub.load_subcommand(finalize)
+    pdrpub.load_subcommand(publish)
 
     pdrpub.execute(args)
     return args
