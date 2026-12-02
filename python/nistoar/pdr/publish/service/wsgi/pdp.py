@@ -13,6 +13,9 @@ from nistoar.pdr.utils.prov import Agent
 from nistoar.base.config import ConfigurationException, merge_config
 from nistoar.web.rest import ServiceApp, WSGIAppSuite, Unauthenticated
 from nistoar.web.rest.ready import ReadyApp
+from nistoar.web.auth.methods import (authenticate_via_authkey,
+                                      authenticate_via_proxy_x509,
+                                      Unauthenticated)
 from nistoar.pdr.preserve.service import PreservationService, AIP1PreservationService
 
 syslog = logging.getLogger(system.system_abbrev)   \
@@ -46,18 +49,19 @@ class PDPApp(WSGIAppSuite, PublishSystem):
 
     Each value in the 'authorized' parameter configures a particular authorized client of this web app
     and contains the following sub-parameters:
-    :param str auth_key:  (required) the authorization bearer token that should be presented by the 
-                          client.  
-    :param str client:    (required) the name of the client group to use for clients that connect 
-                          with the associated 'auth_key'.  If not provided, the app will ignore this 
-                          client authorization, effectively disabling use of the authorization token.
-                          Note that is value is used to determine which identifier shoulders the client
-                          is allowed to publish under (see 
-                          :py:class:`~nistoar.pdr.publish.service.pdp.PDPublishingService`).
-    :param str user:      (optional) a default name to assume as the identity of client.  
-    :param str type:      (optional) one of ('user', 'auto') indicating the type of agent the client should 
-                          be classified as.  'auto' indicates that the client is a user-less system; 'user'
-                          indicates the client action was initiated ultimately by an interactive user.
+    :param str auth_group:  (required) the authorization bearer token that should be presented by the 
+                            client.  
+    :param str     client:  (required) the name of the client group to use for clients that connect 
+                            with the associated 'auth_key'.  If not provided, the app will ignore this 
+                            client authorization, effectively disabling use of the authorization token.
+                            Note that is value is used to determine which identifier shoulders the 
+                            client is allowed to publish under (see 
+                            :py:class:`~nistoar.pdr.publish.service.pdp.PDPublishingService`).
+    :param str       user:  (optional) a default name to assume as the identity of client.  
+    :param str       type:  (optional) one of ('user', 'auto') indicating the type of agent the client 
+                            should be classified as.  'auto' indicates that the client is a user-less 
+                            system; 'user' indicates the client action was initiated ultimately by an 
+                            interactive user.
     """
 
     def __init__(self, config, log: logging.Logger=None, base_ep: str=None, workdir: str=None):
@@ -90,9 +94,8 @@ class PDPApp(WSGIAppSuite, PublishSystem):
         
         WSGIAppSuite.__init__(self, config, svcapps, log, base_ep)
 
-        self._id_map = self._make_id_map(config.get('authorized', {}))
-        if not self._id_map:
-            log.warning("Missing auth key configuration")
+        if not self.cfg.get('authentication'):
+            log.warning("Missing authentication configuration")
 
     _service_app_classes = {
         "pdp0": PDP0App,
@@ -189,48 +192,26 @@ class PDPApp(WSGIAppSuite, PublishSystem):
         svcapps[''] = ReadyApp(log.getChild("ready"))
         return svcapps
 
-    def _make_id_map(self, authcfg):
-        out = {}
-        for iden in authcfg:
-            if not iden.get('auth_key'):
-                if iden.get('user'):
-                    self.log.warning("Missing authorization key for client=%s; skipping...",
-                                     iden['client'])
-                continue;
-            if not isinstance(iden['auth_key'], str):
-                raise ConfigurationException("auth_key has wrong type for client="+str(iden.get('client'))+
-                                             ": "+type(iden['auth_key']))
-            out[iden['auth_key']] = iden
-
-        return out
-        
     def authenticate_user(self, env: Mapping, agents: List[str]=None, client_id: str=None) -> Agent:
         """
         determine and return the identity of the client.  This is done by mapping a Bearer key to 
         an identity in the `authorized` configuration parameter.
         :rtype: Agent
         """
-        auth = env.get('HTTP_AUTHORIZATION', "")
-        authkey = None
-        user = None
-        auth = auth.split()
-        if len(auth) > 1:
-            if auth[0] == "Bearer":
-                authkey = auth[1]
-        if not authkey:
-            self.log.warning("Client %s did not provide a Bearer authentication token", str(client_id))
-            return Agent("pdp", Agent.UNKN, Agent.ANONYMOUS, Agent.PUBLIC, agents)
-        
-        client = deepcopy(self._id_map.get(authkey))
-        if client:
-            client.setdefault('user', 'authorized')
-            client.setdefault('client', client_id)
-            if not agents or agents == ["(unknown)"]:
-                agents = [f"{client['client']}/{client['user']}"]
-            return Agent("pdp", Agent.AUTO, client['user'], client['client'], agents)
+        authcfg = self.cfg.get('authentication', {})
+        if env.get('X_CLIENT_VERIFY'):
+            # a client certificate was presented for authentication
+            return authenticate_via_proxy_x509("pdp", env, authcfg, self.log, agents, client_id)
 
-        self.log.warning("Unrecognized token from client %s", str(client_id))
-        raise Unauthenticated("Unrecognized auth token")
+        elif authcfg.get('authorized') and not authcfg.get('disallow_auth_key'):
+            # check for Bearer token authentication
+            return authenticate_via_authkey("pdp", env, authcfg, self.log, agents, client_id)
+
+        elif authcfg.get('raise_on_anonymous'):
+            raise Unauthenticated("No acceptable credentials provided")
+
+        self.log.warning("Client %s presented no authenication credentials", str(client_id))
+        return Agent("pdp", Agent.UNKN, Agent.ANONYMOUS, Agent.PUBLIC, agents)
 
     def __call__(self, env, start_resp):
         return self.handle_request(env, start_resp)

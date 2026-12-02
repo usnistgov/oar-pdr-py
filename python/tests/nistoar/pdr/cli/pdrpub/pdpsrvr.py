@@ -82,18 +82,20 @@ def make_pdp_uwsgi_script(workdir: Path, storedir: Path):
             'restricted_store_dir': str(storedir),
             'headbag_cache': str(cachedir)
         },
-        'authorized': [
-            {
-                "auth_key": "NCNRTOKEN",
-                "user":     "gurn",
-                "client":    "ncnr"
-            },
-            {
-                "auth_key": "DRAFTTOKEN",
-                "user":     "draft",
-                "client":    "test"
-            }
-        ],
+        'authentication': {
+            'authorized': [
+                {
+                    "auth_key": "NCNRTOKEN",
+                    "user":     "gurn",
+                    "client":    "ncnr"
+                },
+                {
+                    "auth_key": "DRAFTTOKEN",
+                    "user":     "draft",
+                    "client":    "test"
+                }
+            ]
+        },
         'conventions': {
             'pdp0': pdp0cfg
         }

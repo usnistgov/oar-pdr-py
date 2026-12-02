@@ -240,19 +240,21 @@ class TestInitupdCommand(test.TestCase):
 
         cfg = {
             'working_dir': str(workdir),
-            'repo_access': self.cfg['repo_access'], 
-            'authorized': [
-                {
-                    "auth_key": "NCNRTOKEN",
-                    "user":     "gurn",
-                    "client":    "ncnr"
-                },
-                {
-                    "auth_key": "DRAFTTOKEN",
-                    "user":     "draft",
-                    "client":    "test"
-                }
-            ],
+            'repo_access': self.cfg['repo_access'],
+            'authentication': {
+                'authorized': [
+                    {
+                        "auth_key": "NCNRTOKEN",
+                        "user":     "gurn",
+                        "client":    "ncnr"
+                    },
+                    {
+                        "auth_key": "DRAFTTOKEN",
+                        "user":     "draft",
+                        "client":    "test"
+                    }
+                ]
+            },
             'conventions': {
                 'pdp0': pdp0cfg
             }

@@ -1,12 +1,13 @@
 working_dir: /data/pdr
 uploads_dir: /data/pdr/uploads
-authorized: 
-  - auth_key: "NCNRTOKEN"
-    user:     "gurn"
-    client:   "ncnr"
-  - auth_key: "MIDASTOKEN"
-    user:     "oarop"
-    client:   "midas"
+authentication:
+  authorized: 
+    - auth_key: "NCNRTOKEN"
+      user:     "gurn"
+      client:   "ncnr"
+    - auth_key: "MIDASTOKEN"
+      user:     "oarop"
+      client:   "midas"
 conventions:
   pdp0:
     # No file support (used by NCNR)
