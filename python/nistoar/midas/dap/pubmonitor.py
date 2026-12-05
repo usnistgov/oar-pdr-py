@@ -125,7 +125,7 @@ class MIDASPublishingMonitor(LocalPublishingMonitor):
                            str(self.projsvc.user), sipid)
         else:
             if self.projsvc.dbcli.notifier:
-                self.projsrv.dbcli.notifier(f"proj-publish,{self.dbcli._projcol},{prec.name}")
+                self.projsrv.dbcli.notifier.notify(f"proj-publish,{self.dbcli._projcol},{prec.name}")
             if state == pstatus.PUBLISHED:
                 # clean-up
                 # self.projsvc.delete()
@@ -228,6 +228,9 @@ def define_options(progname):
                         help="stop monitoring and exit after COUNT loops through the queue.  If COUNT is "+
                              "negative, monitoring will stop when the queue is empty (see also "+
                              "--until-empty).  If COUNT is 0 (default), the monitor will run forever.")
+    parser.add_argument("-N", "--client-notify-conf", dest="notifcfgf", metavar='FILE',
+                        help="the path to an extra file for configuring the client notifier.  Its "
+                             "contents will get inserted into the full configuration")
     parser.add_argument("--dbio-url", type=str, dest='dburl', metavar='DBURL', default=None,
                         help="the URL for accessing the DBIO database, overriding the configuration.  If "+
                              "the URL starts with 'mongodb://', it will be taken as a MongoDB URL (it "+
@@ -329,6 +332,14 @@ def main(progname, opts):
             if sip:
                 sip = delim.split(sip, 2)
                 cli.watch(*sip)
+
+    if opts.notifcfgf:
+        if not os.path.isfile(opts.notifcfgf):
+            raise cli.CommandFailure(progname, f"--client-notify-conf: {opts.notifcfgf}: "+
+                                     "does not exist as a file", 2)
+        notifcfg = config.resolve_configuration(opts.notifcfgf)
+        if notifcfg:
+            dapcfg.setdefault('dbio', {})['client_notifier'] = notifcfg
 
     dbfact = create_dbfactory(dapcfg, opts.dburl)
     log = logging.getLogger(progname)
