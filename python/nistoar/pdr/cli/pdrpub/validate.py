@@ -112,7 +112,8 @@ def format_validation_error(verr, ostrm=None):
         msg = io.StringIO()
         ostrm = msg
 
-    ostrm.write("- Failed validating %r for property %s:\n" % (verr.validator, ".".join(verr.path)))
+    ostrm.write("- Failed validating %r for property %s:\n" %
+                (verr.validator, ".".join([str(p) for p in verr.path])))
     ostrm.write(textwrap.fill(verr.message, 75, initial_indent='    ', subsequent_indent='    '))
     if not msg:
         ostrm.write("\n\n")

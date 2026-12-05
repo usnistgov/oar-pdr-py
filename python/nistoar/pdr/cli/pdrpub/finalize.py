@@ -15,7 +15,7 @@ from nistoar.pdr.cli.pdrpub import comm as pdrpub
 from nistoar.pdr.preserve.bagit.builder import BagBuilder
 from nistoar.base.config import NORMAL
 from nistoar.pdr.publish import (SIPNotFoundError, UnauthorizedPublishingRequest, 
-                                 PDRServiceException, SIPConflictError)
+                                 PDRServiceException, SIPConflictError, SIPValidationFailure)
 
 default_name = "finalize"
 help = "submit a prepared SIP for preservation and publication"
@@ -88,11 +88,15 @@ def execute(args, config: Mapping=None, log: Logger=None):
     try:
         nerd = cli.finalize(args.sipid)
     except SIPNotFoundError as ex:
-        raise CommandFailure(args.cmd, "{args.sipid}: SIP not found on server", 1)
+        raise CommandFailure(args.cmd, f"{args.sipid}: SIP not found on server", 1)
+    except SIPValidationFailure as ex:
+        log.error(ex.explain())
+        raise CommandFailure(args.cmd,
+                             f"{args.sipid}: SIP errors must be fixed before it can be published", 1)
     except SIPConflictError as ex:
-        raise CommandFailure(args.cmd, "{sipid}: SIP cannot be finalized at this time: "+str(ex), 1)
+        raise CommandFailure(args.cmd, f"{args.sipid}: SIP cannot be finalized at this time: "+str(ex), 1)
     except UnauthorizedPublishingRequest as ex:
-        raise CommandFailure(args.cmd, "{args.sipid}: Not authorized (though authenticated)", 1)
+        raise CommandFailure(args.cmd, f"{args.sipid}: Not authorized (though authenticated)", 1)
     except PDRServiceException as ex:
         raise CommandFailure(args.cmd,
                              "Trouble accessing the publishing service: "+str(ex), 5) from ex

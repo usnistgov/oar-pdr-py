@@ -379,9 +379,7 @@ class CLISuite(CommandSuite):
         try:
             cmd.execute(args, config, proglog.getChild(args.cmd))
         except CommandFailure as ex:
-            if ex.cmd:
-                ex.cmd = args.cmd + " " + ex.cmd
-            else:
+            if not ex.cmd:
                 ex.cmd = args.cmd
             raise ex
         except ConfigurationException as ex:

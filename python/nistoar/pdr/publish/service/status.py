@@ -238,6 +238,8 @@ class SIPStatus(object):
 
         self._data['user']['state'] = label
         self._data['user']['message'] = message
+        if sysdata:
+            self._data.setdefault('sys', {}).update(sysdata)
         if cache:
             self.cache()
 

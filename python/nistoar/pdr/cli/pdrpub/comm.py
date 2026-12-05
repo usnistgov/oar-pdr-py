@@ -5,6 +5,7 @@ import os, re
 from argparse import ArgumentParser
 from typing import Mapping
 from logging import Logger
+from copy import deepcopy
 
 from nistoar.pdr.publish.client.pdp import PDPPublishingClient
 from nistoar.pdr.utils.cli import CommandFailure
@@ -23,6 +24,12 @@ def create_pdp_client(args, config):
             args.conv = pubcfg.get("convention")
     if args.conv:
         pdpurl = '/'.join([pdpurl.rstrip('/'), args.conv])
+
+    creds = get_credentials(args)
+    if creds:
+        pubcfg.setdefault('auth', {})
+        pubcfg['auth']['client_cert'] = creds[0]
+        pubcfg['auth']['client_key'] = creds[1]
 
     return PDPPublishingClient(pubcfg, pdpurl)
 
@@ -111,6 +118,11 @@ def update_local_sip(nerd: Mapping, sippath: str, log: Logger):
     :param str sippath:  the path to the local SIP to update
     :param Logger  log:  a logger to send messages to about what is getting updated.  
     """
+    nerd = deepcopy(nerd)
+    rmkeys = [k for k in nerd.keys() if k.startswith("pdr:") and k not in ["pdr:sipid", "pdr:aipid"]]
+    for k in rmkeys:
+        del nerd[k]
+    
     if sippath.endswith(".json"):
         log.info("Refreshing local SIP record, %s", sippath)
         try:
@@ -190,4 +202,36 @@ def update_local_bag(nerd: Mapping, bagdir: str, log: Logger):
             # it's not empty!
             log.warning("Server SIP is missing non-empty Subcollection component; not removing locally")
 
-        
+
+def get_credentials(args):
+    """
+    return a 2-tuple containing the paths to X.509 certificate and key files to provide as 
+    credentials to the publishing service.
+    """
+    out = None
+    if args.xpath:
+        out = args.xpath.split(',', 1)
+        if len(out) < 2 or not out[1]:
+            raise CommandFailure(args.cmd, "--cert-paths: not a comma-separated pair of file paths", 2)
+
+    elif args.xname:
+        certdir = os.environ.get('OAR_CRED_DIR')
+        if not certdir:
+            certdir = os.environ.get('HOME')
+            if not certdir:
+                raise ComandFailure(args.cmd, "Unable to find credentials: HOME env var not set", 1)
+            certdir = os.path.join(certdir, ".ssh")
+        if not os.path.isdir(certdir):
+            raise ComandFailure(args.cmd,
+                                "Unable to find credentials: cert dir does not exist as a directory: "+
+                                certdir, 2)
+        out = (os.path.join(certdir, args.xname+".crt"), os.path.join(certdir, args.xname+".key"))
+
+    if out:
+        if not os.path.isfile(out[0]):
+            raise CommandFailure(args.cmd, out[0]+": cert does not exist as a file", 2)
+        if not os.path.isfile(out[1]):
+            raise CommandFailure(args.cmd, out[1]+": key does not exist as a file", 2)
+        return tuple(out)
+
+    return None

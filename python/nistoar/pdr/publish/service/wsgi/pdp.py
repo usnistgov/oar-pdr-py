@@ -199,12 +199,15 @@ class PDPApp(WSGIAppSuite, PublishSystem):
         :rtype: Agent
         """
         authcfg = self.cfg.get('authentication', {})
-        if env.get('X_CLIENT_VERIFY'):
+        if env.get('HTTP_X_CLIENT_VERIFY'):
             # a client certificate was presented for authentication
             return authenticate_via_proxy_x509("pdp", env, authcfg, self.log, agents, client_id)
 
-        elif authcfg.get('authorized') and not authcfg.get('disallow_auth_key'):
+        elif authcfg.get('authorized') and not authcfg.get('disallow_auth_key') and \
+             (not authcfg.get('ext_client_cert_required') or 'HTTP_X_CLIENT_VERIFY' not in env):
             # check for Bearer token authentication
+            # note: if the request did not come through the proxy server, HTTP_X_CLIENT_VERIFY will not
+            # be present in the environment; i.e. this is an "inernal" client.
             return authenticate_via_authkey("pdp", env, authcfg, self.log, agents, client_id)
 
         elif authcfg.get('raise_on_anonymous'):

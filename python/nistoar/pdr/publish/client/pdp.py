@@ -14,7 +14,7 @@ The clients provided here interact with services implemented in
 :py:mod:`nistoar.pdr.publish.service.wsgi.pdp`.  
 """
 import json, re
-from typing import Mapping, List, Union
+from typing import Mapping, List, Union, Tuple
 from pathlib import Path
 
 import requests
@@ -22,7 +22,7 @@ import requests
 from nistoar.base.config import ConfigurationException
 from nistoar.pdr.exceptions import (PDRServiceException, PDRServiceClientError,
                                     PDRServiceAuthFailure, PDRServerError)
-from .. import (PublishException, SIPNotFoundError, SIPConflictError,
+from .. import (PublishException, SIPNotFoundError, SIPConflictError, SIPValidationFailure,
                 BadSIPInputError, UnauthorizedPublishingRequest)
 from ..service import status
 
@@ -103,10 +103,11 @@ class PDPPublishingClient:
     FAILED     = status.FAILED
     ONHOLD     = status.ONHOLD
 
-    def __init__(self, config: Mapping, service_ep: str=None):
+    def __init__(self, config: Mapping, service_ep: str=None, certdir: str=None):
         """
         set up the client to talk to the publishing service
         """
+        self.cfg = config
         if not service_ep:
             service_ep = config.get('service_endpoint')
         if not service_ep:
@@ -114,6 +115,8 @@ class PDPPublishingClient:
                                          "service_endpoint")
         self.baseurl = service_ep.rstrip('/') + '/'
         self.authcfg = config.get('auth', {})
+        if certdir:
+            self.authcfg['cert_dir'] = certdir
         self.token = None
 
     def _get_token(self, token_ep: str, req_headers: Mapping = {}, **kwargs):
@@ -126,9 +129,10 @@ class PDPPublishingClient:
         # not yet implemented
         return None
 
-    def _get_certificate(self, certdir: Union[Path,str], profname: str):
+    def _get_certificate(self, certdir: Union[Path,str], profname: str) -> Tuple[str,str]:
         """
-        return a tuple containing a certificate and key to use to authenticate to the service with.
+        return a tuple containing paths to a certificate and key to use to authenticate to 
+        the service with.
 
         This can be overridden by a subclass to customize the matching of profiles to certificates.
 
@@ -155,13 +159,13 @@ class PDPPublishingClient:
 
         # set up authentication
         kwargs = {}
-        if self.authcfg.get('cert_dir'):
+        if self.authcfg.get('client_cert') and self.authcfg.get('client_key'):
+            # configured to send X.509 certificate
+            kwargs['cert'] = (self.authcfg['client_cert'], self.authcfg['client_key'])
+        elif self.authcfg.get('cert_dir'):
             # configured to send X.509 certificate; choose the configured profile
             kwargs['cert'] = self._get_certificate(self.authcfg['cert_dir'],
-                                                   self.authcfg.get('default_profile', 'default'))
-        elif self.authcfg.get('client_cert'):
-            # configured to send X.509 certificate
-            kwargs['cert'] = (self.authcfg['client_cert'], self.athcfg['client_key'])
+                                                   self.authcfg.get('default_profile', 'pdp'))
         elif self.authcfg.get('auth_key'):
             # configured to send a bearer auth key
             hdrs['Authorization'] = f"Bearer {self.authcfg['auth_key']}"
@@ -185,7 +189,8 @@ class PDPPublishingClient:
 
         # now send request
         try:
-            resp = requests.request(meth, url, headers=hdrs, json=input, **kwargs)
+            resp = requests.request(meth, url, headers=hdrs, json=input,
+                                    verify=self.cfg.get('verify_site'), **kwargs)
             msg = resp.reason
             if meth in ["HEAD", "DELETE"]:
                 output = resp.status_code >= 200 and resp.status_code < 300
@@ -215,7 +220,10 @@ class PDPPublishingClient:
             elif input and resp.status_code == 400:
                 raise BadSIPInputError(msg)
 
-            elif input and resp.status_code == 409:
+            elif resp.status_code == 409:
+                if output and 'validation error' in msg:
+                    raise SIPValidationFailure(output.get("pdr:sipid","(sip)"), msg,
+                                               output.get("pdr:errors", []))
                 raise SIPConflictError(msg)
 
             elif resp.status_code > 500:
@@ -231,8 +239,9 @@ class PDPPublishingClient:
                                  message="Expected JSON response; got "+resp.text) from ex
             
         except requests.RequestException as ex:
-            raise PDRServiceException("PDP", "Failed to connect to remote publishing service: "+
-                                       str(ex)) from ex
+            raise PDRServiceException("PDP", path,
+                                      message="Failed to connect to remote publishing service: "+
+                                      str(ex)) from ex
 
     def create_sip(self, resmd: Mapping) -> Mapping:
         """
@@ -643,7 +652,7 @@ class ClientAuthProfileNotFound(Exception):
         self.cert    = cert
         self.key     = key
 
-def get_client_cert_pair(certdir: Union[Path,str], profname: str):
+def get_client_cert_pair(certdir: Union[Path,str], profname: str) -> Tuple[str,str]:
     """
     return the paths to the client certificate and associated private key for a given profile.
 

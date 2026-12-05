@@ -165,11 +165,11 @@ class TestAuthFuncs(test.TestCase):
         self.assertIsNone(who.get_prop("email"))
         
     def test_authenticate_via_proxy_x509(self):
-        
+        # Note: HTTP_X_CLIENT_CN now ignored
         req = {
-            "X_CLIENT_VERIFY": "SUCCESS",
-            "X_CLIENT_CN": "nistr:curator",
-            "X_CLIENT_DN": "O=NIST/CN=nistr:curator/emailAddress=curator@nist.gov"
+            "HTTP_X_CLIENT_VERIFY": "SUCCESS",
+            "HTTP_X_CLIENT_CN": "nistr:curator",
+            "HTTP_X_CLIENT_DN": "O=NIST/CN=nistr:curator/emailAddress=curator@nist.gov"
         }
 
         who = auth.authenticate_via_proxy_x509("service", req, {}, rootlog)
@@ -180,7 +180,8 @@ class TestAuthFuncs(test.TestCase):
         self.assertEqual(who.groups, ('curator',))
         self.assertEqual(who.delegated, ('(unknown)',))
 
-        req['X_CLIENT_CN'] = 'nistr'
+        req['HTTP_X_CLIENT_CN'] = 'nistr'
+        req['HTTP_X_CLIENT_DN'] = 'emailAddress=curator@nist.gov,CN=nistr,O=NIST'
         who = auth.authenticate_via_proxy_x509("pdp", req, {'auto_classes': ['public']},
                                                rootlog, ['csh'], 'pdrpub')
         self.assertEqual(who.vehicle, "pdp")
@@ -190,7 +191,7 @@ class TestAuthFuncs(test.TestCase):
         self.assertEqual(who.groups, ('public',))
         self.assertEqual(who.delegated, ('csh', 'pdrpub',))
 
-        req['X_CLIENT_VERIFY'] = "FAILED: certificate expired"
+        req['HTTP_X_CLIENT_VERIFY'] = "FAILED: certificate expired"
         who = auth.authenticate_via_proxy_x509("pdp", req, {}, rootlog, ['csh'], 'pdrpub')
         self.assertEqual(who.vehicle, "pdp")
         self.assertEqual(who.actor, "anonymous")
@@ -203,7 +204,7 @@ class TestAuthFuncs(test.TestCase):
             auth.authenticate_via_proxy_x509("pdp", req, {'raise_on_anonymous': True},
                                              rootlog, ['csh'], 'pdrpub')
 
-        del req['X_CLIENT_VERIFY']
+        del req['HTTP_X_CLIENT_VERIFY']
         who = auth.authenticate_via_proxy_x509("pdp", req, {}, rootlog, ['csh'], 'pdrpub')
         self.assertEqual(who.vehicle, "pdp")
         self.assertEqual(who.actor, "anonymous")

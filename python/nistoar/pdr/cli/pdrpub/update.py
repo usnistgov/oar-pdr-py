@@ -48,7 +48,7 @@ def load_into(subparser: argparse.ArgumentParser, current_dests: list=None, as_c
     p.add_argument("sip", metavar="DIRorJSONFILE", type=str, 
                    help="the path to the local representation of the SIP.  If the name ends with '.json', "+
                         "it refers a single NERDm JSON file with DIRorJSONFILE. "+
-                        "Otherwise, it must refer to an SIP metadat bag directory.")
+                        "Otherwise, it must refer to an SIP metadata bag directory.")
     p.add_argument("-f", "--finalize", action='store_true', dest='finalize',
                    help="Assume that the metadata being submitted establishes a complete SIP and that "+
                         "no more updates will be made, and apply any additional updates necessary for "+
@@ -89,6 +89,7 @@ def execute(args, config: Mapping=None, log: Logger=None):
     cli = pdrpub.create_pdp_client(args, config)
     try:
         nerd = cli.update_sip(nerd)
+        log.info("Successfully updated SIP metadata")
         if args.finalize:
             if not nerd.get("pdr:sipid"):
                 raise RuntimeError("pdr:sipid not set in SIP")
@@ -97,10 +98,14 @@ def execute(args, config: Mapping=None, log: Logger=None):
             if not nerd.get("pdr:sipid"):
                 raise RuntimeError("pdr:sipid not set in SIP")
             nerd = cli.submit(nerd["pdr:sipid"])
+    except SIPValidationFailure as ex:
+        log.error(ex.explain())
+        raise CommandFailure(args.cmd,
+                             f"{args.sipid}: SIP errors must be fixed before it can be published", 1)
     except SIPConflictError as ex:
-        raise CommandFailure(args.cmd, "{sipid}: SIP cannot be updated at this time: "+str(ex), 1)
+        raise CommandFailure(args.cmd, f"{sipid}: SIP cannot be updated at this time: "+str(ex), 1)
     except UnauthorizedPublishingRequest as ex:
-        raise CommandFailure(args.cmd, "{sipid}: Not authorized (though authenticated)", 1)
+        raise CommandFailure(args.cmd, f"{sipid}: Not authorized (though authenticated)", 1)
     except PDRServiceException as ex:
         raise CommandFailure(args.cmd,
                              "Trouble accessing the publishing service: "+str(ex), 5) from ex

@@ -1,12 +1,15 @@
 """
 A module that provides methods of authentication that can be used by web service implementations.
 """
+import re
 from typing import Mapping, List, Callable
 from logging import Logger
 
 import jwt
 
 from nistoar.pdr.utils.prov import Agent
+
+CNinDNre = re.compile(r"\bCN=([^,/]+)")
 
 class Unauthenticated(Exception):
     """
@@ -141,27 +144,31 @@ def authenticate_via_proxy_x509(svcname: str, env: Mapping, authcfg: Mapping, lo
     agents = list(agents) if agents else []
     agents.append(client_id)
 
-    if env.get('X_CLIENT_VERIFY'):
+    if env.get('HTTP_X_CLIENT_VERIFY'):
         if authcfg.get('proxy_key'):
             pkey = env.get('HTTP_AUTHORIZATION').split()
             if not pkey.startswith('Bearer ') or pkey[len('Bearer '):] != authcfg['proxy_key']:
                 log.error("Proxy server did not provide correct proxy key")
                 raise Unauthenticated("Credentials not validated with proper proxy server key")
         
-        if env['X_CLIENT_VERIFY'].startswith("FAILURE: "):
+        if env['HTTP_X_CLIENT_VERIFY'].startswith("FAILURE: "):
             log.warning("Failed to validation x.509 cert with DN: %s",
-                        env.get('X_CLIENT_DN', env.get('X_CLIENT_CN', '(not specified)')))
-        elif env['X_CLIENT_VERIFY'] == "SUCCESS":
-            if env.get('X_CLIENT_CN'):
-                id = env['X_CLIENT_CN'].split(':', 1)
-                if len(id) < 2:
-                    id.append('public')
-                idtp = Agent.USER
-                if id[1] in authcfg.get('auto_classes', []):
-                    idtp = Agent.AUTO
-                return Agent(svcname, idtp, id[0], id[1], agents)
+                        env.get('HTTP_X_CLIENT_DN', env.get('HTTP_X_CLIENT_CN', '(not specified)')))
+        elif env['HTTP_X_CLIENT_VERIFY'] == "SUCCESS":
+            if env.get('HTTP_X_CLIENT_DN'):
+                m = CNinDNre.search(env['HTTP_X_CLIENT_DN'])
+                if m:
+                    id = m.group(1).split(':', 1)
+                    if len(id) < 2:
+                        id.append('public')
+                    idtp = Agent.USER
+                    if id[1] in authcfg.get('auto_classes', []):
+                        idtp = Agent.AUTO
+                    return Agent(svcname, idtp, id[0], id[1], agents)
+                log.error("Failed to validate client: extract CN from client's DN: %s",
+                          env.get('HTTP_X_CLIENT_DN'))
             else:
-                log.error("Failed to validate user: X_CLIENT_CN header not set")
+                log.error("Failed to validate client: X_CLIENT_DN header not set")
 
     if authcfg.get('raise_on_anonymous'):
         raise Unauthenticated(" not provided")
