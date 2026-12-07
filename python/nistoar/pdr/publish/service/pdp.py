@@ -476,12 +476,12 @@ class BagBasedPublishingService(SimpleNerdmPublishingService):
             bagger.delete(who)
             if sts.state != status.PUBLISHED:
                 sts.revert()
-            if bagger.isrevision and sts.state == NOT_FOUND:
+            if bagger.isrevision and sts.state == status.NOT_FOUND:
                 sts.update(status.PUBLISHED)
             if self._baggers.get(sipid):
                 del self._baggers[sipid]
 
-        elif sts.status != state.NOT_FOUND and sts.status != state.PUBLISHED:
+        elif sts.state != status.NOT_FOUND and sts.state != status.PUBLISHED:
             sts.revert()
 
         else:

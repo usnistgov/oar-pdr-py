@@ -448,7 +448,7 @@ class UpdatePrepper(object):
         if os.path.isdir(headbag):
             # unserialized bag
             shutil.copytree(headbag, mdbag)
-            
+
         elif not os.path.isfile(headbag):
             raise ValueError("UpdatePrepper: head bag does not exist: "+headbag)
 
