@@ -68,7 +68,8 @@ def organization_subjects(person):
 
 
 __all__ = ["DBClient", "DBClientFactory", "ProjectRecord", "DBGroups", "Group", "ACLs", "PUBLIC_GROUP",
-           "ANONYMOUS", "DAP_PROJECTS", "DMP_PROJECTS", "ObjectNotFound", "NotAuthorized", "AlreadyExists",
+           "ANONYMOUS", "AUTOADMIN", "DAP_PROJECTS", "DMP_PROJECTS",
+           "ObjectNotFound", "NotAuthorized", "AlreadyExists",
            "InvalidRecord", "InvalidUpdate", "DBIOException", "DBIORecordException" ]
 
 Permissions = Union[str, Sequence[str], AbstractSet[str]]
@@ -262,6 +263,10 @@ class ProtectedRecord(ABC):
         the unique identifier for the record
         """
         return self._data.get('id')
+
+    @property
+    def type(self):
+        return self._coll
 
     @property
     def owner(self):
@@ -464,10 +469,10 @@ class ProtectedRecord(ABC):
         return True if the given records respect all the constraints in cst.
         :param is a dict of constraints for the records
         """
-        # parse the query
+        # parse the query; a filter need not be wrapped in a top-level $and
         or_conditions = {}
         and_conditions = {}
-        for condition in cst["$and"]:
+        for condition in cst.get("$and", [cst]):
             for key, value in condition.items():
                 if key == "$or":
                     for or_condition in value:
@@ -709,7 +714,7 @@ class DBGroups(object):
     def native(self):
         return self._cli._native
 
-    def create_group(self, name: str, foruser: str = None):
+    def create_group(self, name: str, foruser: str = None, shoulder: str = None):
         """
         create a new group for the given user.
         :param str name:     the name of the group to create
@@ -718,6 +723,8 @@ class DBGroups(object):
                              underlying :py:class:`DBClient` will be used.  Only a superuser (an identity
                              listed in the `superuser` config parameter) can create a group for another
                              user.
+        :param str shoulder: the shoulder to use for the new group identifier.  If not provided, the
+                             DBGroups default shoulder will be used.
         :raises AlreadyExists:  if the user has already defined a group with this name
         :raises NotAuthorized:  if the user is not authorized to create this group
         """
@@ -733,7 +740,7 @@ class DBGroups(object):
             foruser = self._cli.user_id
 
         out = Group({
-            "id": self._mint_id(self._shldr, name, foruser),   # may raise NotAuthorized
+            "id": self._mint_id(shoulder or self._shldr, name, foruser),   # may raise NotAuthorized
             "name": name,
             "owner": foruser,
             "members": [foruser],
@@ -754,11 +761,13 @@ class DBGroups(object):
         :param str shoulder:   the shoulder to prefix to the identifier.  The value usually controls
                                how the identifier is formed.
         """
-        # determine shoulder if not provided
         mintcfg = self._cli._cfg.get("group_id_minting", {})
         if not shoulder:
-            shoulder = self._cli._get_default_shoulder(mintcfg, self._cli._who)    # may raise NotAuthorized
-        elif not self._cli._authorized_for_shoulder(mintcfg, shoulder, self._cli._who):
+            if mintcfg:
+                shoulder = self._cli._get_default_shoulder(mintcfg, self._cli._who)
+            else:
+                shoulder = DEF_GROUPS_SHOULDER
+        elif mintcfg and not self._cli._authorized_for_shoulder(mintcfg, shoulder, self._cli._who):
             raise NotAuthorized(str(self._cli._who), f"create a group under the {shoulder}")
 
         return "{}:{}:{}".format(shoulder, owner, name)
@@ -840,19 +849,25 @@ class DBGroups(object):
 
         return out
 
-    def select_for_user(self, user_id: str) -> Iterator[Group]:
-        """Return active groups the user owns or directly belongs to."""
+    def _matches_shoulder(self, rec: Mapping, shoulder: str = None) -> bool:
+        if not shoulder:
+            return True
+        return rec.get('id', '').split(':', 1)[0] == shoulder
+
+    def select_for_user(self, user_id: str, shoulder: str = None) -> Iterator[Group]:
+        """
+        return all groups the user owns or is a direct member of.
+        :param str shoulder: if provided, only return groups with this identifier shoulder.
+        """
         seen = set()
-
         for rec in self._cli._select_from_coll(GROUPS_COLL, owner=user_id):
-            seen.add(rec["id"])
+            if not self._matches_shoulder(rec, shoulder):
+                continue
+            seen.add(rec['id'])
             yield Group(rec, self._cli)
-
-        for rec in self._cli._select_prop_contains(
-            GROUPS_COLL, "members", user_id
-        ):
-            if rec["id"] not in seen:
-                seen.add(rec["id"])
+        for rec in self._cli._select_prop_contains(GROUPS_COLL, 'members', user_id):
+            if rec['id'] not in seen and self._matches_shoulder(rec, shoulder):
+                seen.add(rec['id'])
                 yield Group(rec, self._cli)
 
     def delete_group(self, gid: str) -> bool:
@@ -1172,8 +1187,14 @@ class DBClient(ABC):
             raise NotAuthorized(str(self._who), f"create a record under the {shoulder}")
 
         locid = localid
-        if not locid:
-            locid = "{0:04}".format(self._next_recnum(shoulder))
+        i = 0
+        while not locid:
+            i += 1
+            if i > 2000:
+                raise DBIOException("Possible system error: unable to mint new localid after 2000 tries")
+            _locid = "{0:04}".format(self._next_recnum(shoulder))
+            if not self.exists(f"{shoulder}:{locid}"):
+                locid = _locid
         out = f"{shoulder}:{locid}"
 
         if localid:
@@ -1236,6 +1257,20 @@ class DBClient(ABC):
         """
         raise NotImplementedError()
 
+    def _init_nextnum_for(self, shoulder):
+        """
+        return a number representing the last reserved record number.  This can be called by 
+        _next_recnum when such a number has not yet been recorded for the given shoulder.  This 
+        number can be set via the ``id_mint_start`` parameter (which provides the first available
+        number--i.e., one more than what this function returns).  If not so configured, 0 is returned.
+        """
+        seqcfg = self._cfg.get("id_mint_start")
+        if isinstance(seqcfg, int):
+            return seqcfg - 1
+        if isinstance(seqcfg, Mapping) and isinstance(seqcfg.get(shoulder), int):
+            return seqcfg[shoulder] - 1
+        return 0
+
     def _new_record_data(self, id):
         """
         return a dictionary containing data that will constitute a new ProjectRecord with the given 
@@ -1277,7 +1312,7 @@ class DBClient(ABC):
         for m in matches:
             m = ProjectRecord(self._projcoll, m, self)
             if m.authorized(ACLs.READ):
-                return m
+                return self._add_requester_info(m, ACLs.READ)
         return None
 
     def get_record_for(self, id: str, perm: str = ACLs.READ) -> ProjectRecord:
@@ -1299,26 +1334,78 @@ class DBClient(ABC):
         out = ProjectRecord(self._projcoll, out, self)
         if not out.authorized(perm):
             raise NotAuthorized(self.user_id, perm)
-        return out
+        return self._add_requester_info(out, perm)
+
+    def _add_requester_info(self, rec, assume_perms=None, include_perms=None):
+        if include_perms is None:
+            include_perms=ACLs.OWN
+
+        if assume_perms is None:
+            assume_perms = []   # i.e. check key 4 permissions
+        elif isinstance(assume_perms, str):
+            assume_perms = [ assume_perms ]
+
+        if isinstance(rec, ProtectedRecord):
+            recmd = rec._data
+            prec = rec
+        else:
+            recmd = rec
+            prec = ProtectedRecord('gen', remd, self)
+
+        recmd['requester'] = self._who.actor
+        userperms = []
+        for perm in include_perms:
+            if perm in assume_perms or prec.authorized(perm):
+                userperms.append(perm)
+
+        recmd['userPerms'] = recmd['requester_permissions'] = userperms
+        return rec
+
+    # a real search nests a handful of levels deep; anything beyond this is a client trying to
+    # exhaust the interpreter stack, which json.loads is happy to hand us
+    MAX_QUERY_DEPTH = 20
 
     @classmethod
-    def check_query_structure(cls, query):
-        if not isinstance(query, dict):
+    def check_query_structure(cls, query, depth=0):
+        if not isinstance(query, dict) or depth > cls.MAX_QUERY_DEPTH:
             return False
 
         valid_operators = ['$and', '$or', '$not', '$nor', '$eq', '$ne', '$gt', '$gte', '$lt',
                            '$lte', '$in', '$nin', '$exists', '$type', '$mod', '$regex', '$text',
-                           '$all', '$elemMatch', '$size']
+                           '$search', '$all', '$elemMatch', '$size']
 
         for key in query.keys():
             if key not in valid_operators:
                 return False
 
             if isinstance(query[key], dict):
-                if not check_query_structure(query[key]):
+                if not cls.check_query_structure(query[key], depth+1):
                     return False
 
-            return True
+        return cls._query_is_safe(query)
+
+    # these run server-side javascript or arbitrary expressions; the loop above never sees them
+    # because it does not descend into the arrays that $and, $or and $nor hold.
+    _unsafe_operators = frozenset(["$where", "$expr", "$function", "$accumulator"])
+
+    @classmethod
+    def _query_is_safe(cls, node, depth=0):
+        if depth > cls.MAX_QUERY_DEPTH:
+            return False
+
+        if isinstance(node, dict):
+            for key, val in node.items():
+                if key in cls._unsafe_operators:
+                    return False
+                if key in ("$and", "$or", "$nor") and not val:
+                    # mongo rejects an empty array with an error; catch it as a bad query
+                    return False
+                if not cls._query_is_safe(val, depth+1):
+                    return False
+        elif isinstance(node, list):
+            return all(cls._query_is_safe(item, depth+1) for item in node)
+
+        return True
 
     @abstractmethod
     def select_records(self, perm: Permissions = ACLs.OWN, **constraints) -> Iterator[ProjectRecord]:
@@ -1505,7 +1592,9 @@ class DBClient(ABC):
     @abstractmethod
     def _select_actions_for(self, id: str) -> List[Mapping]:
         """
-        retrieve all actions currently recorded for the record with the given identifier
+        retrieve all actions currently recorded for the record with the given identifier.  
+        This action list goes back only since the last publication of the record (i.e.,
+        since last call to _close_actionlog_for(id)).  
         """
         raise NotImplementedError()
 
@@ -1545,15 +1634,15 @@ class DBClient(ABC):
             ("read", rec.acls._perms.get('read', []))
         ])
 
-        if 'recid' in extra or 'close_action' in extra:
-            extra = deepcopy(extra)
-            if 'recid' in extra:
-                del extra['recid']
+        extra = deepcopy(extra) if extra else {}
+        if 'id' in extra or 'close_action' in extra:
+            if 'id' in extra:
+                del extra['id']
             if 'close_action' in extra:
                 del extra['close_action']
 
         archive = OrderedDict([
-            ("recid", rec.id),
+            ("id", rec.id),
             ("close_action", close_action.type)
         ])
         if close_action.type == Action.PROCESS:
@@ -1571,6 +1660,62 @@ class DBClient(ABC):
         save the given history record to the history collection
         """
         raise NotImplementedError()
+
+    @abstractmethod
+    def _iter_history_for(self, id) -> Iterator[Mapping]:
+        """
+        return an iterator the provenance history for each completed iteration of the identified record 
+        (i.e. excluding the current open iteration).  This includes both records that went successfully 
+        to publication and those that were abandoned via deletion.  Each returned element is a dictionary 
+        containing the provenance actions (under the ``history`` property) for one iteration.  The 
+        ``close_action`` property indicates the type of action that closed out its iteration; deleted 
+        iterations will have the type "delete".  If the record has never been published, the iterator 
+        ends immediately.
+        """
+        raise NotImplementedError()
+
+    def get_history_for(self, id, exclude_deleted: bool=False) -> List[Mapping]:
+        """
+        return a list of the provenance histories for all previous iterations of the identified record.
+        Each element is a dictionary containing the provenance actions (under the ``history`` property) 
+        for one iteration.  This method will only return those iterations that the user has permission 
+        to read.  An empty list is returned if no history exists or the current user is not authorized
+        to read any of the histories.
+
+        :param str id:   the record identifier that the history is desired for
+        :param bool exclude_deleted:  if True, only return the successfully published iterations of the 
+                         record.  If False, all iterations, including aborted ones, will be returned.
+        :raises NotAuthorized:   if the user does not have access to any of the history records.  
+        :raises ObjectNotFound:  if the ID does not currently exist _and_ these exists no history for it.
+        """
+        # idents = [self._user_id] + list(self.all_groups_for(self.user_id))
+        whynorec = None
+        try:
+            rec = self.get_record_for(id)   # may raise ObjectNotFound, NotAuthorized
+        except (NotAuthorized, ObjectNotFound) as ex:
+            whynorec = ex
+
+        exists = 0
+        out = []
+        for hist in self._iter_history_for(id):
+            exists += 1
+            if hist.get('close_action', '').startswith('delete'):
+                continue
+            if hist.get('acls'):
+                if not hist.get('id') and hist.get('recid'):
+                    hist['id'] = hist['recid']
+                provrec = ProtectedRecord("__prov", hist, self)
+                if not provrec.authorized(ACLs.READ):
+                    continue
+            out.append(hist)
+
+        if not out and whynorec and (isinstance(whynorec, ObjectNotFound)) is (exists == 0):
+            # either a current iteration is not found and there is no history, or
+            # there is history but user lacks permission to any of them
+            raise whynorec
+
+        return out
+            
 
     @abstractmethod
     def client_for(self, projcoll: str, foruser: str = None):

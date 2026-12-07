@@ -1,4 +1,4 @@
-import os, json, pdb, logging
+import os, json, logging
 from pathlib import Path
 import unittest as test
 
@@ -135,8 +135,14 @@ class TestDBClient(test.TestCase):
 
         rec = self.cli.get_record_for("pdr0:0001")
         self.assertEqual(rec.name, "test1")
+        self.assertEqual(rec._data.get('requester'), self.user)
+        self.assertEqual(rec._data.get('requester_permissions'),
+                         ['read', 'write', 'admin', 'delete'])
         rec = self.cli.get_record_for("pdr0:0002")
         self.assertEqual(rec.name, "test2")
+        self.assertEqual(rec._data.get('requester'), self.user)
+        self.assertEqual(rec._data.get('requester_permissions'),
+                         ['read', 'write', 'admin', 'delete'])
         self.assertTrue(self.cli.exists("pdr0:0003"))
         self.assertTrue(self.cli.name_exists("goob", "alice"))
         with self.assertRaises(base.NotAuthorized):
@@ -149,6 +155,8 @@ class TestDBClient(test.TestCase):
         goob.save()
         rec = self.cli.get_record_for("pdr0:0003")
         self.assertEqual(goob.name, "goob")
+        self.assertEqual(rec._data.get('requester'), self.user)
+        self.assertEqual(rec._data.get('requester_permissions'), ['read'])
 
         with self.assertRaises(base.NotAuthorized):
             self.cli.get_record_for("pdr0:0003", base.ACLs.WRITE)
@@ -156,6 +164,9 @@ class TestDBClient(test.TestCase):
         goob.save()
         rec = self.cli.get_record_for("pdr0:0003", base.ACLs.WRITE)
         self.assertEqual(goob.name, "goob")
+        self.assertEqual(rec._data.get('requester'), self.user)
+        self.assertEqual(rec._data.get('requester_permissions'), ['read', 'write'])
+        # self.assertEqual(rec._data.get('userPerms'), ['read', 'write'])
         
         with self.assertRaises(base.NotAuthorized):
             self.cli.get_record_for("pdr0:0003", base.ACLs.OWN)
@@ -168,9 +179,15 @@ class TestDBClient(test.TestCase):
         rec = self.cli.get_record_by_name("test1")
         self.assertEqual(rec.name, "test1")
         self.assertEqual(rec.id, "pdr0:0001")
+        self.assertEqual(rec._data.get('requester'), self.user)
+        self.assertEqual(rec._data.get('requester_permissions'),
+                         ['read', 'write', 'admin', 'delete'])
         rec = self.cli.get_record_by_name("test2")
         self.assertEqual(rec.name, "test2")
         self.assertEqual(rec.id, "pdr0:0002")
+        self.assertEqual(rec._data.get('requester'), self.user)
+        self.assertEqual(rec._data.get('requester_permissions'),
+                         ['read', 'write', 'admin', 'delete'])
         self.assertIsNone(self.cli.get_record_by_name("goob"))
         self.assertIsNone(self.cli.get_record_by_name("goob", "alice"))
 
@@ -184,6 +201,8 @@ class TestDBClient(test.TestCase):
         rec = self.cli.get_record_by_name("goob", "alice")
         self.assertEqual(rec.name, "goob")
         self.assertEqual(rec.id, "pdr0:0003")
+        self.assertEqual(rec._data.get('requester'), self.user)
+        self.assertEqual(rec._data.get('requester_permissions'), ['read'])
 
     def test_select_records(self):
         rec = self.cli.create_record("mine1")
@@ -268,11 +287,11 @@ class TestDBClient(test.TestCase):
         
         self.cli.record_action(Action(Action.CREATE, "pdr0:2222", testuser, "created"))
         self.cli.record_action(Action(Action.COMMENT, "pdr0:2222", testuser, "i'm hungry"))
-        self.cli._close_actionlog_with(prec, finalact, {"published_as": "comicbook", "recid": "goob"})
+        self.cli._close_actionlog_with(prec, finalact, {"published_as": "comicbook", "id": "goob"})
         self.assertIn('history', self.cli._db)
         self.assertEqual(len(self.cli._db['history']["pdr0:2222"]), 1)
         self.assertEqual(len(self.cli._db['history']["pdr0:2222"][0]['history']), 3)
-        self.assertEqual(self.cli._db['history']["pdr0:2222"][0]['recid'], "pdr0:2222")
+        self.assertEqual(self.cli._db['history']["pdr0:2222"][0]['id'], "pdr0:2222")
         self.assertEqual(self.cli._db['history']["pdr0:2222"][0]['published_as'], "comicbook")
         self.assertEqual(self.cli._db['history']["pdr0:2222"][0]['close_action'], "PROCESS:submit")
         self.assertEqual(self.cli._db['history']["pdr0:2222"][0]['acls'],
@@ -294,6 +313,46 @@ class TestDBClient(test.TestCase):
         
 
                          
+    def test_check_query_structure(self):
+        self.assertTrue(base.DBClient.check_query_structure({"$and": [{"name": "test"}]}))
+        self.assertTrue(base.DBClient.check_query_structure({"$or": [{"name": "test"}]}))
+        self.assertTrue(base.DBClient.check_query_structure({}))
+        self.assertTrue(base.DBClient.check_query_structure({"$text": {"$search": "carbon"}}))
+        self.assertTrue(base.DBClient.check_query_structure(
+            {"$and": [{"$or": [{"name": "a"}]}, {"owner": "bob"}]}))
+
+        self.assertFalse(base.DBClient.check_query_structure({"$not": {"bogus": 1}}))
+        self.assertFalse(base.DBClient.check_query_structure({"$and": [{"name": "a"}], "bogus": 1}))
+        self.assertFalse(base.DBClient.check_query_structure({"name": {"$regex": "x"}}))
+        self.assertFalse(base.DBClient.check_query_structure("not a dict"))
+        self.assertFalse(base.DBClient.check_query_structure(None))
+
+        # mongo errors on an empty $and/$or array rather than matching nothing
+        self.assertFalse(base.DBClient.check_query_structure({"$and": []}))
+
+    def test_check_query_structure_rejects_javascript(self):
+        # $and holds an array, so these are invisible to a check that only walks dict values
+        for op in ["$where", "$expr", "$function", "$accumulator"]:
+            self.assertFalse(base.DBClient.check_query_structure({"$and": [{op: "anything"}]}),
+                             "%s was accepted inside $and" % op)
+
+        self.assertFalse(base.DBClient.check_query_structure(
+            {"$and": [{"$or": [{"$where": "while(true){}"}]}]}))
+
+    def test_check_query_structure_limits_depth(self):
+        # json.loads accepts far deeper nesting than the checks can recurse through
+        def nest(levels, wrap):
+            query = {"name": "test"}
+            for i in range(levels):
+                query = {wrap: [query]} if wrap == "$and" else {wrap: query}
+            return query
+
+        self.assertTrue(base.DBClient.check_query_structure(nest(3, "$and")))
+        self.assertFalse(base.DBClient.check_query_structure(nest(500, "$and")))
+        self.assertFalse(base.DBClient.check_query_structure(nest(500, "$not")))
+
+
+
 if __name__ == '__main__':
     test.main()
 

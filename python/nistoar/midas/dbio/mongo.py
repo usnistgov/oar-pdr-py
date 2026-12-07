@@ -17,6 +17,10 @@ from nistoar.nsd.service import PeopleService, MongoPeopleService, create_people
 _dburl_re = re.compile(r"^mongodb://(\w+(:\S+)?@)?\w+(\.\w+)*(:\d+)?/\w+(\?\w.*)?$")
 SUPPORTED_CONSTRAINTS = set("name id owner status_state".split())
 
+# a caller-supplied filter can be made arbitrarily expensive (a pathological $regex, say),
+# so don't let one search occupy a server thread indefinitely
+ADV_SEARCH_TIMEOUT_MS = 30000
+
 class MongoDBClient(base.DBClient):
     """
     an implementation of DBClient using a MongoDB database as the backend store.
@@ -116,7 +120,7 @@ class MongoDBClient(base.DBClient):
             if coll.count_documents(key) == 0:
                 coll.insert_one({
                     "slot": shoulder,
-                    "next": 1
+                    "next": self._init_nextnum_for(shoulder) + 1
                 })
 
             result = coll.find_one_and_update(key, {"$inc": {"next": 1}})
@@ -272,10 +276,11 @@ class MongoDBClient(base.DBClient):
             else:
                 constraints = {"acls."+perm.pop(): {"$in": idents}}
                 
-            filter["$and"].append(constraints)
+            # the filter belongs to the caller; don't mutate it
+            filter = {"$and": [filter, constraints]} if filter else constraints
             try:
                 coll = self.native[self._projcoll]
-                for rec in coll.find(filter, {'_id': False}):
+                for rec in coll.find(filter, {'_id': False}, max_time_ms=ADV_SEARCH_TIMEOUT_MS):
                     yield base.ProjectRecord(self._projcoll, rec, self)
 
             except Exception as ex:
@@ -319,7 +324,17 @@ class MongoDBClient(base.DBClient):
         except base.DBIOException as ex:
             raise
         except Exception as ex:
-            raise DBIOEception(histrec.get('recid', "id=?")+": Failed to save history entry: "+str(ex)) \
+            raise DBIOEception(histrec.get('id', "id=?")+": Failed to save history entry: "+str(ex)) \
+                from ex
+
+    def _iter_history_for(self, id) -> Iterator[Mapping]:
+        try:
+            coll = self.native[self.HISTORY_COLL]
+            return coll.find({"id": id})
+        except base.DBIOException as ex:
+            raise
+        except Exception as ex:
+            raise DBIOEception(histrec.get('id', "id=?")+": Failed to save history entry: "+str(ex)) \
                 from ex
 
     def client_for(self, projcoll: str, foruser: str = None):
@@ -440,7 +455,7 @@ class MongoDBClientFactory(base.DBClientFactory):
                     if self._check_ready(cli):
                         return True
                 except Exception as ex:
-                    if self._is_authenticaiton_error(ex):
+                    if self._is_authenticaiton_failure(ex):
                         raise
                     prob = ex
 

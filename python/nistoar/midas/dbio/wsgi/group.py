@@ -25,6 +25,7 @@ are handled accordingly:
 ``/<group_id>/<user>`` -- :py:class:`GroupHandler`
     removes a single user (or group) from the membership list (DELETE).
 """
+import re
 from collections.abc import Callable, Mapping
 from logging import Logger
 
@@ -37,18 +38,22 @@ from nistoar.midas.dbio.base import Group, DBGroups, DEF_GROUPS_SHOULDER
 import logging
 logger = logging.getLogger(__name__)
 
+BAD_NAME_RE = re.compile(r'(^[\.#])|([<>])')
+
 class GroupService:
     """
     A service class that wraps basic group operations provided by the Group class
     """
+    _bad_name_re = BAD_NAME_RE
+
     def __init__(self, dbclient, log: Logger = None,
-                 synchronize_permissions: Callable = None):
+              synchronize_permissions: Callable = None):
         self._cli = dbclient
         self._groups: DBGroups = dbclient.groups
         self.log = log
         self._sync_permissions = synchronize_permissions
 
-    def create_group(self, name: str, foruser: str = None) -> Group:
+    def create_group(self, name: str, foruser: str = None, shoulder: str = None) -> Group:
         """
         Use DBGroups.create_group to create a new group.
 
@@ -56,18 +61,17 @@ class GroupService:
         :param str foruser:  the identifier of the user to create the group for.  This user will be set as
                              the group's owner/administrator.  If not given, the user attached to the
                              underlying :py:class:`DBClient` will be used.
+        :param str shoulder: the identifier shoulder to use for the new group.
         :raises AlreadyExists:  if the user has already defined a group with this name
         :raises NotAuthorized:  if the user is not authorized to create this group
         :return: the newly created Group object
         """
-        return self._groups.create_group(name, foruser)
-
-    def list_groups(self) -> list:
-        """Return active groups owned by or directly containing the current user."""
-        return [
-            group.to_dict()
-            for group in self._groups.select_for_user(self._cli.user_id)
-        ]
+        # reject sus names
+        if self._bad_name_re.search(name):
+            raise InvalidUpdate("Illegal group name requested",
+                                errors=["Name contains illegal characters or sequences"])
+        
+        return self._groups.create_group(name, foruser, shoulder)
 
     def get_group(self, group_id: str) -> Group:
         """
@@ -131,6 +135,11 @@ class GroupService:
         self._save_group(grp)
         return True
 
+    def list_groups(self, shoulder: str = None) -> list:
+        """Return all groups the current user owns or belongs to."""
+        user_id = self._cli.user_id
+        return [g.to_dict() for g in self._groups.select_for_user(user_id, shoulder)]
+
 
 class GroupServiceFactory:
     """
@@ -139,7 +148,11 @@ class GroupServiceFactory:
 
     def __init__(self, dbcli_factory: DBClientFactory, config: dict, log: Logger = None):
         self.dbcli_factory = dbcli_factory
-        self.config = config
+        self.config = config or {}
+        self.dbio_config = dict(self.config)
+        if isinstance(self.config.get("dbio"), Mapping):
+            self.dbio_config.update(self.config["dbio"])
+            self.dbio_config.pop("dbio", None)
         self.log = log
         self.synchronize_permissions = None
 
@@ -149,7 +162,9 @@ class GroupServiceFactory:
         """
         if who is None:
             who = Agent("dbio.group", Agent.USER, Agent.ANONYMOUS, Agent.PUBLIC)
-        dbcli = self.dbcli_factory.create_client("groups", config = self.config, foruser = who.actor)
+        dbcli = self.dbcli_factory.create_client(
+            "groups", config=self.dbio_config, foruser=who
+        )
         return GroupService(dbcli, self.log, self.synchronize_permissions)
 
 
@@ -174,9 +189,12 @@ class GroupSelectionHandler(DBIOHandler):
         return self.send_options(["GET", "POST"])
 
     def do_GET(self, path, ashead=False):
-        """List the authenticated user's groups."""
+        """
+        GET /{shoulder} — list all groups the caller owns or belongs to.
+        """
         try:
-            return self.send_json(self.svc.list_groups(), ashead=ashead)
+            groups = self.svc.list_groups(self._shoulder)
+            return self.send_json(groups, ashead=ashead)
         except NotAuthorized:
             return self.send_unauthorized()
 
@@ -204,7 +222,7 @@ class GroupSelectionHandler(DBIOHandler):
 
         foruser = data.get("foruser", None)
         try:
-            grp = self.svc.create_group(name, foruser)
+            grp = self.svc.create_group(name, foruser, self._shoulder)
             return self.send_json(grp.to_dict(), "Group Created", 201)
         except AlreadyExists as ex:
             return self.send_error_resp(400, "Already Exists", str(ex))
@@ -412,4 +430,3 @@ class MIDASGroupApp(ServiceApp):
         Return a function that can create a MIDASGroupApp.
         """
         return cls._factory()
-

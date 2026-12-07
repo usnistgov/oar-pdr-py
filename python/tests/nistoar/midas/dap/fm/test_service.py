@@ -233,7 +233,7 @@ class MIDASFileManagerServiceTest(test.TestCase):
         with open(self.batch_file, "rb") as fd:
             self.assertEqual(
                 fd.read(),
-                b"setpermissions " + win_path_prefix + b"\\mds3:0000\\mds3:0000 ava1 FullControl Allow\r\n",
+                b"setpermissions " + win_path_prefix + b"\\mds3_0000\\mds3_0000 ava1 FullControl Allow\r\n",
             )
 
     def test_permission_update_appends_resulting_windows_permission(self):
@@ -430,9 +430,14 @@ class MIDASFileManagerServiceTest(test.TestCase):
     def test_revive_space_for(self):
         files = [
             { "filepath": "README.txt",       "size": 16340,  "checksum": "XXXX" },
-            { "filepath": "bkfst/bagels.csv", "size": 220341, "checksum": "YYYY" }
+            { "filepath": "bkfst/bagels.csv", "size": 220341, "checksum": "YYYY" },
+            { "filepath": "bkfst", "type": 'folder' }
         ]
-        self.cli.revive_space_for("mdsx:8888", "nstr", files)
+        sp = self.cli.revive_space_for("mdsx:8888", "nstr", files)
+
+        summ = sp.summarize()
+        self.assertEqual(summ['file_count'], 2)
+        self.assertEqual(summ['folder_count'], 1)
 
         upldir = rootdir/"mdsx_8888"/"mdsx_8888"
         self.assertTrue(upldir.is_dir())
@@ -450,11 +455,6 @@ class MIDASFileManagerServiceTest(test.TestCase):
             lines = fd.readlines()
         self.assertEqual(len([n for n in lines if "README.txt" in n]), 0)
         self.assertEqual(len([n for n in lines if "bagels.csv" in n]), 1)
-        
-    
-        
-        
-    
         
 
 if __name__ == "__main__":
