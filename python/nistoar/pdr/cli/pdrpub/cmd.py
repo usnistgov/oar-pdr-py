@@ -15,7 +15,7 @@ from nistoar.base import config as cfgmod
 from nistoar.base.config import ConfigurationException
 from nistoar.pdr.utils import cli
 from nistoar.pdr import def_etc_dir
-from . import initupd, validate, refresh, update, finalize, publish
+from . import initupd, validate, refresh, update, finalize, publish, delete
 # from nistoar.pdr.publish.cmd import prepupd
 
 description = \
@@ -67,6 +67,7 @@ def main(cmdname, args):
     pdrpub.load_subcommand(update)
     pdrpub.load_subcommand(finalize)
     pdrpub.load_subcommand(publish)
+    pdrpub.load_subcommand(delete)
 
     pdrpub.execute(args)
     return args
