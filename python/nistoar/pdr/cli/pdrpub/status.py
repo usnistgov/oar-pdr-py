@@ -263,7 +263,7 @@ def summarize(stat, args, config):
 
                     if args.diffs:
                         if stat.get('diffs') is None:
-                            out.wrie("\nUnable to determine differences from copy on server")
+                            out.write("\nUnable to determine differences from copy on server")
                         elif not stat.get('diffs'):
                             out.write("\nAppears in sync with copy on server")
                         else:
