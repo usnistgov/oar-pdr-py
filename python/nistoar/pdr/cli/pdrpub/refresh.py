@@ -20,8 +20,9 @@ help = "update the NERDm metadata in the local SIP with the version currently at
 description = \
 """
 This command will replace the NERDm metadata in the local cache of an SIP with the metadata currently 
-cached in the publishing service.  If there is not yet a local cache of the SIP, you should use the 
-initupd command to establish it.
+cached in the publishing service.  This command is useful for throwing away any changes made locally 
+since the last update.  If there is not yet a local cache of the SIP, you should use the initupd 
+command to establish it.
 """
 def load_into(subparser: argparse.ArgumentParser, current_dests: list=None, as_cmd: str=None):
     """
@@ -83,7 +84,7 @@ def execute(args, config: Mapping=None, log: Logger=None):
     try:
         nerd = cli.get_sip(args.sipid)
     except SIPNotFoundError as ex:
-        raise CommandFailure(args.cmd, f"{args.sipid}: SIP not found on server", 1)
+        raise CommandFailure(args.cmd, f"{args.sipid}: SIP not found on server", 11)
     except UnauthorizedPublishingRequest as ex:
         raise CommandFailure(args.cmd, f"{args.sipid}: Not authorized (though authenticated)", 1)
     except PDRServiceException as ex:

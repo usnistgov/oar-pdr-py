@@ -85,7 +85,7 @@ def execute(args, config: Mapping=None, log: Logger=None):
     try:
         nerd = cli.submit(args.sipid)
     except SIPNotFoundError as ex:
-        raise CommandFailure(args.cmd, f"{args.sipid}: SIP not found on server", 1)
+        raise CommandFailure(args.cmd, f"{args.sipid}: SIP not found on server", 11)
     except SIPConflictError as ex:
         raise CommandFailure(args.cmd, f"{sipid}: SIP cannot be published at this time: "+str(ex), 1)
     except UnauthorizedPublishingRequest as ex:

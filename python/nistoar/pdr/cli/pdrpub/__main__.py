@@ -11,6 +11,8 @@ try:
         prog = "pdrpub"
     args = main(prog, sys.argv[1:])
     sys.exit(0)
+except cli.SilentExit as ex:
+    sys.exit(ex.stat)
 except cli.CommandFailure as ex:
     logging.getLogger(f"{prog} {ex.cmd}").critical(str(ex))
     sys.exit(ex.stat)

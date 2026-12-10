@@ -71,7 +71,26 @@ def define_prog_opts(progname: str, description: str=None, epilog: str=None, par
 
     return parser
 
-class CommandFailure(Exception):
+class SilentExit(Exception):
+    """
+    An exception for signaling that the application should exit with a particular code but no 
+    message.  
+
+    Use this when normal operation needs to exit right away, particularly when using the exit 
+    code to silently communicate a result.
+    """
+    
+    def __init__(self, exstat: int=0, _message: str=""):
+        """
+        Create the exception
+        :param int exstat:    the recommended (relative) status to exit with.  As the parent command 
+                                may offset form this actual value (by a factor of 10), it is recommended 
+                                that it is a value less than 10.  
+        """
+        super(SilentExit, self).__init__(_message)
+        self.stat = exstat
+    
+class CommandFailure(SilentExit):
     """
     An exception that indicates that a failure occured while executing a command.  The CLI is 
     expected to exit with a non-zero exit code
@@ -107,8 +126,7 @@ class CommandFailure(Exception):
             else:
                 message = "Unknown command failure"
 
-        super(CommandFailure, self).__init__(message)
-        self.stat = exstat
+        super(CommandFailure, self).__init__(exstat, message)
         self.cmd = cmdname
         self.cause = cause
 

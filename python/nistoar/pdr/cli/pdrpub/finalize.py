@@ -88,7 +88,7 @@ def execute(args, config: Mapping=None, log: Logger=None):
     try:
         nerd = cli.finalize(args.sipid)
     except SIPNotFoundError as ex:
-        raise CommandFailure(args.cmd, f"{args.sipid}: SIP not found on server", 1)
+        raise CommandFailure(args.cmd, f"{args.sipid}: SIP not found on server", 11)
     except SIPValidationFailure as ex:
         log.error(ex.explain())
         raise CommandFailure(args.cmd,

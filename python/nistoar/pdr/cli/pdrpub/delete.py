@@ -1,6 +1,5 @@
 """
-A pdrpub subcommand used for submitting an SIP registered with the publishing service for 
-preservation and publication.
+A pdrpub subcommand used for deleting an SIP currently registered with the publishing service.
 """
 import logging, argparse, os, shutil, tempfile, re
 from typing import Mapping
@@ -83,6 +82,8 @@ def execute(args, config: Mapping=None, log: Logger=None):
             log.warning("%s: Local SIP does not exist; using SIP-ID: %s", args.sip, args.sipid)
         else:
             raise CommandFailure(args.cmd, f"{args.sip}: Local SIP not found", 1)
+    elif not args.sipid:
+        raise CommandFailure(args.cmd, f"You must specify an SIP either with -I or a local SIP path", 2)
 
     assert args.sipid
     log = log.getChild(args.sipid)
