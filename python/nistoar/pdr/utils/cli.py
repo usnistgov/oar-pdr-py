@@ -23,11 +23,15 @@ def explain(log: logging.Logger, message: str, *params):
     """
     log.log(EXPLAIN, message, *params)
 
-class _MyHelpFormatter(HelpFormatter):
+class ParaHelpFormatter(HelpFormatter):
+    """
+    An argparse formatter that respects paragraph breaks in descriptions, represented by double 
+    end-of-line characters.
+    """
     def _fill_text(self, text, width, indent):
         paras = []
         for para in text.split("\n\n"):
-            paras.append(super(_MyHelpFormatter, self)._fill_text(para, width, indent))
+            paras.append(super(ParaHelpFormatter, self)._fill_text(para, width, indent))
         return "\n\n".join(paras)
 
 def define_prog_opts(progname: str, description: str=None, epilog: str=None, parser: ArgumentParser=None):
@@ -41,7 +45,7 @@ def define_prog_opts(progname: str, description: str=None, epilog: str=None, par
                             one will be created fresh and returned configured.
     """
     if not parser:
-        parser = ArgumentParser(progname, None, description, epilog, formatter_class=_MyHelpFormatter)
+        parser = ArgumentParser(progname, None, description, epilog, formatter_class=ParaHelpFormatter)
 
     morehelp = "Run '%(prog)s CMD -h' for help specifically on CMD."
     if parser.epilog:
@@ -67,7 +71,26 @@ def define_prog_opts(progname: str, description: str=None, epilog: str=None, par
 
     return parser
 
-class CommandFailure(Exception):
+class SilentExit(Exception):
+    """
+    An exception for signaling that the application should exit with a particular code but no 
+    message.  
+
+    Use this when normal operation needs to exit right away, particularly when using the exit 
+    code to silently communicate a result.
+    """
+    
+    def __init__(self, exstat: int=0, _message: str=""):
+        """
+        Create the exception
+        :param int exstat:    the recommended (relative) status to exit with.  As the parent command 
+                                may offset form this actual value (by a factor of 10), it is recommended 
+                                that it is a value less than 10.  
+        """
+        super(SilentExit, self).__init__(_message)
+        self.stat = exstat
+    
+class CommandFailure(SilentExit):
     """
     An exception that indicates that a failure occured while executing a command.  The CLI is 
     expected to exit with a non-zero exit code
@@ -103,8 +126,7 @@ class CommandFailure(Exception):
             else:
                 message = "Unknown command failure"
 
-        super(CommandFailure, self).__init__(message)
-        self.stat = exstat
+        super(CommandFailure, self).__init__(exstat, message)
         self.cmd = cmdname
         self.cause = cause
 
@@ -158,7 +180,8 @@ class CommandSuite(object):
         if not cmdname:
             cmdname = cmdmod.default_name
         subparser = self._subparser_src.add_parser(cmdname, description=cmdmod.description,
-                                                   help=cmdmod.help, formatter_class=_MyHelpFormatter)
+                                                   help=cmdmod.help)
+        subparser.formatter_class = ParaHelpFormatter
         subcmd = cmdmod.load_into(subparser, self._dests, cmdname)
         
         if not subcmd:
@@ -262,6 +285,7 @@ class CLISuite(CommandSuite):
             cmdname = cmdmod.default_name
 
         subparser = self._subparser_src.add_parser(cmdname, help=cmdmod.help)
+        subparser.formatter_class = ParaHelpFormatter
         cmd = cmdmod.load_into(subparser, self._dests, cmdname)
         self._dests.update([a.dest for a in subparser._actions])
 
@@ -373,9 +397,7 @@ class CLISuite(CommandSuite):
         try:
             cmd.execute(args, config, proglog.getChild(args.cmd))
         except CommandFailure as ex:
-            if ex.cmd:
-                ex.cmd = args.cmd + " " + ex.cmd
-            else:
+            if not ex.cmd:
                 ex.cmd = args.cmd
             raise ex
         except ConfigurationException as ex:

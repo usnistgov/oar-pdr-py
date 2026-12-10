@@ -558,8 +558,7 @@ class PDPApp(ServiceApp):
                 errs = "\n  " + "\n  ".join(ex.errors) if len(ex.errors) > 1 else ""
                 self.log.error(msg+errs)
                 return self.send_error_resp(409, "SIP Not Ready for Publishing", msg, sipid,
-                                            extra={'pdr:errors': ex.errors})
-                
+                                            extra={'pdr:errors': ex.list_formatted_errors()})
 
             except PublishingStateException as ex:
                 msg = "Attempt to update SIP in un-update-able state: %s" % str(ex)

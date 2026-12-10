@@ -327,6 +327,14 @@ class TestNISTBag(test.TestCase):
         self.assertIn("trial3/trial3a.json", datafiles)
         self.assertEqual(len(datafiles), 4)
         
+    def test_iter_data_components_under(self):
+        datafiles = list(self.bag.iter_data_components("trial3"))
+        self.assertIn("trial3/trial3a.json", datafiles)
+        self.assertEqual(len(datafiles), 1)
+
+        with self.assertRaises(bag.ComponentNotFound):
+            list(self.bag.iter_data_components("goob/gurn"))
+        
     def test_iter_fetch_records(self):
         fdata = [t for t in self.bag.iter_fetch_records()]
         self.assertEqual(len(fdata), 3)

@@ -502,14 +502,26 @@ class NISTBag(PreservationSystem):
                 #     continue
                 yield os.path.join(reldir, f)
 
-    def iter_data_components(self):
+    def iter_data_components(self, under: str=None):
         """
         iterate through components that have entries in the metadata directory,
         returning the filepath for those components
 
+        :param str under:  the filepath to a subcollection to search under.  When provided,
+                           this function will only iterate through file paths contained under
+                           this subcollection.  If not provided, the iteration starts at the 
+                           root of the collection.
+
         :return generator:  
         """
-        for dir, subdirs, files in os.walk(self.metadata_dir):
+        root = self.metadata_dir
+        if under:
+            root = os.path.join(root, under)
+        if not os.path.isdir(root):
+            raise ComponentNotFound("Component not found: " + under, 
+                                    os.path.basename(self._name))
+
+        for dir, subdirs, files in os.walk(root):
             reldir = dir[len(self.metadata_dir)+1:]
             for f in subdirs:
                 # if f.startswith('.'):

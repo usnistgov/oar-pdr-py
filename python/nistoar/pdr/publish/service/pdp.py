@@ -476,11 +476,12 @@ class BagBasedPublishingService(SimpleNerdmPublishingService):
             bagger.delete(who)
             if sts.state != status.PUBLISHED:
                 sts.revert()
-            if bagger.isrevision and sts.state == NOT_FOUND:
+            if bagger.isrevision and sts.state == status.NOT_FOUND:
                 sts.update(status.PUBLISHED)
-            del self._baggers[sipid]
+            if self._baggers.get(sipid):
+                del self._baggers[sipid]
 
-        elif sts.status != state.NOT_FOUND and sts.status != state.PUBLISHED:
+        elif sts.state != status.NOT_FOUND and sts.state != status.PUBLISHED:
             sts.revert()
 
         else:
@@ -522,12 +523,13 @@ class BagBasedPublishingService(SimpleNerdmPublishingService):
         try:
             bagger.finalize(who)
 
-            userdata = None
+            userdata = {}
             md = bagger.bag.nerd_metadata_for('', True)
             if md.get('doi'):
-                userdata = {'doi': md.get('doi')}
+                userdata['doi'] = md.get('doi')
 
             self._validate(sipid, bagger)  # may raise SIPValidationFailure
+            userdata['validation_errors'] = []
 
             sts.update(status.FINALIZED, userdata=userdata)
 
@@ -535,7 +537,7 @@ class BagBasedPublishingService(SimpleNerdmPublishingService):
             errs = [e.message if hasattr(e, 'message') else str(e) for e in ex.errors]
             self.log.error("Finalizing failed to produce a valid SIP bag ready for publication:\n  "+
                            "\n  ".join(errs))
-            sts.update(status.AWAITING, sysdata={'errors': errs})
+            sts.update(status.AWAITING, userdata={'validation_errors': errs})
             raise
             
         except Exception as ex:
@@ -1027,6 +1029,9 @@ class PDPublishingService(BagBasedPublishingService):
             client_ctl = self.cfg.get('clients', {}).get("default")
         if client_ctl is None:
             raise UnauthorizedPublishingRequest("No default permissions available for client agent, "+
+                                                who.agent_class)
+        if create and client_ctl.get('update_only'):
+            raise UnauthorizedPublishingRequest("Client %s is not allowed to create new SIPs",
                                                 who.agent_class)
 
         if sipid:

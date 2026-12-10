@@ -164,9 +164,55 @@ class TestAuthFuncs(test.TestCase):
         self.assertEqual(who.delegated, ("goob", "gomer", "dmptool",))
         self.assertIsNone(who.get_prop("email"))
         
+    def test_authenticate_via_proxy_x509(self):
+        # Note: HTTP_X_CLIENT_CN now ignored
+        req = {
+            "HTTP_X_CLIENT_VERIFY": "SUCCESS",
+            "HTTP_X_CLIENT_CN": "nistr:curator",
+            "HTTP_X_CLIENT_DN": "O=NIST/CN=nistr:curator/emailAddress=curator@nist.gov"
+        }
+
+        who = auth.authenticate_via_proxy_x509("service", req, {}, rootlog)
+        self.assertEqual(who.vehicle, "service")
+        self.assertEqual(who.actor, "nistr")
+        self.assertEqual(who.actor_type, who.USER)
+        self.assertEqual(who.agent_class, "curator")
+        self.assertEqual(who.groups, ('curator',))
+        self.assertEqual(who.delegated, ('(unknown)',))
+
+        req['HTTP_X_CLIENT_CN'] = 'nistr'
+        req['HTTP_X_CLIENT_DN'] = 'emailAddress=curator@nist.gov,CN=nistr,O=NIST'
+        who = auth.authenticate_via_proxy_x509("pdp", req, {'auto_classes': ['public']},
+                                               rootlog, ['csh'], 'pdrpub')
+        self.assertEqual(who.vehicle, "pdp")
+        self.assertEqual(who.actor, "nistr")
+        self.assertEqual(who.actor_type, who.AUTO)
+        self.assertEqual(who.agent_class, "public")
+        self.assertEqual(who.groups, ('public',))
+        self.assertEqual(who.delegated, ('csh', 'pdrpub',))
+
+        req['HTTP_X_CLIENT_VERIFY'] = "FAILED: certificate expired"
+        who = auth.authenticate_via_proxy_x509("pdp", req, {}, rootlog, ['csh'], 'pdrpub')
+        self.assertEqual(who.vehicle, "pdp")
+        self.assertEqual(who.actor, "anonymous")
+        self.assertEqual(who.actor_type, who.UNKN)
+        self.assertEqual(who.agent_class, "public")
+        self.assertEqual(who.groups, ('public',))
+        self.assertEqual(who.delegated, ('csh', 'pdrpub',))
         
-        
-        
+        with self.assertRaises(auth.Unauthenticated):
+            auth.authenticate_via_proxy_x509("pdp", req, {'raise_on_anonymous': True},
+                                             rootlog, ['csh'], 'pdrpub')
+
+        del req['HTTP_X_CLIENT_VERIFY']
+        who = auth.authenticate_via_proxy_x509("pdp", req, {}, rootlog, ['csh'], 'pdrpub')
+        self.assertEqual(who.vehicle, "pdp")
+        self.assertEqual(who.actor, "anonymous")
+        self.assertEqual(who.actor_type, who.UNKN)
+        self.assertEqual(who.agent_class, "public")
+        self.assertEqual(who.groups, ('public',))
+        self.assertEqual(who.delegated, ('csh', 'pdrpub',))
+
     
 
 if __name__ == '__main__':

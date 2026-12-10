@@ -159,11 +159,11 @@ class WebRequest:
 
     @classmethod
     def head(cls, path: str, authkey: str=None, headers: Mapping=None, qparams: Mapping=None):
-        return cls.request('HEAD', path, authkey, headers, qparams=qparams)
+        return cls.request('HEAD', path, authkey, headers=headers, qparams=qparams)
 
     @classmethod
     def delete(cls, path: str, authkey: str=None, headers: Mapping=None, qparams: Mapping=None):
-        return cls.request('DELETE', path, authkey, headers, qparams=qparams)
+        return cls.request('DELETE', path, authkey, headers=headers, qparams=qparams)
 
     @classmethod
     def post(cls, path: str, authkey: str=None, body=None, headers: Mapping=None, qparams: Mapping=None):
@@ -179,7 +179,7 @@ class WebRequest:
 
     @classmethod
     def request(cls, meth, path, authkey: str=None, body=None, 
-                headers: Mapping=None,qparams: Mapping=None):
+                headers: Mapping=None, qparams: Mapping=None):
         env = {
             'REQUEST_METHOD': meth,
             'PATH_INFO': path
@@ -241,12 +241,39 @@ class TestPDPApp(test.TestCase):
         }
         self.cfg = self.load_config(cfg)
         self.app = pdp.PDPApp(self.cfg, workdir=self.workdir, base_ep="/pdp/")
-        self.token = self.cfg['authorized'][1]['auth_key']
+        self.token = self.cfg['authentication']['authorized'][1]['auth_key']
 
     def tearDown(self):
         global tempcleanup
         if tempcleanup:
             self.tf.clean()
+
+    def test_withcn(self):
+        self.assertTrue(self.app)
+
+        datasrc = datadir/'mds3sipbag'
+        srcbag = NISTBag(datasrc)
+        nerdm = srcbag.nerdm_record()
+        pdrid = nerdm['@id']
+        aipid = ARK_PFX_RE.sub('', pdrid)
+        sipid = re.sub(r'-', ':', aipid)
+        nerdm['@id'] = sipid
+        # nerdm['pdr:sipid'] = sipid
+
+        basep = '/pdp/pdp1/'
+
+        # nothin' goin' on
+        hdrs = {
+            'HTTP_X_CLIENT_VERIFY': 'SUCCESS',
+            'HTTP_X_CLIENT_CN':  'nstr1:ncnr',
+            'HTTP_X_CLIENT_DN':  'emailAddress=curator@nist.gov,CN=nistr1:ncnr,O=NIST'
+        }
+        req = Req.head(basep+sipid, None, headers=hdrs)
+        body = self.app(req.env, req.start)
+        resp = req.response(body)
+        self.assertEqual(resp.status_code, 404)
+
+        
 
     def test_publish(self):
         self.assertTrue(self.app)

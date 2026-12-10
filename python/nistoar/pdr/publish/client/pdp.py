@@ -14,7 +14,7 @@ The clients provided here interact with services implemented in
 :py:mod:`nistoar.pdr.publish.service.wsgi.pdp`.  
 """
 import json, re
-from typing import Mapping, List
+from typing import Mapping, List, Union, Tuple
 from pathlib import Path
 
 import requests
@@ -22,7 +22,7 @@ import requests
 from nistoar.base.config import ConfigurationException
 from nistoar.pdr.exceptions import (PDRServiceException, PDRServiceClientError,
                                     PDRServiceAuthFailure, PDRServerError)
-from .. import (PublishException, SIPNotFoundError, SIPConflictError,
+from .. import (PublishException, SIPNotFoundError, SIPConflictError, SIPValidationFailure,
                 BadSIPInputError, UnauthorizedPublishingRequest)
 from ..service import status
 
@@ -67,7 +67,7 @@ class PDPPublishingClient:
        to direct the server to incorporate the transfered files into the SIP.  (Only those files
        described in the NERDm metadata will be incorporated.)  Generally, calling this method is 
        not necessary as the files will otherwise be imported automatically at submission time.  
-    7. After all metadata and files have been delevered, the client can _optionally_ call 
+    7. After all metadata and files have been delivered, the client can _optionally_ call 
        :py:meth:`finalize` which applies final massaging of the SIP metadata just prior to 
        publication.  This gives the client one last look before final submission (allowing it 
        to make further updates if needed).  If not called, this finalization is applied 
@@ -103,10 +103,11 @@ class PDPPublishingClient:
     FAILED     = status.FAILED
     ONHOLD     = status.ONHOLD
 
-    def __init__(self, config: Mapping, service_ep: str=None):
+    def __init__(self, config: Mapping, service_ep: str=None, certdir: str=None):
         """
         set up the client to talk to the publishing service
         """
+        self.cfg = config
         if not service_ep:
             service_ep = config.get('service_endpoint')
         if not service_ep:
@@ -114,6 +115,8 @@ class PDPPublishingClient:
                                          "service_endpoint")
         self.baseurl = service_ep.rstrip('/') + '/'
         self.authcfg = config.get('auth', {})
+        if certdir:
+            self.authcfg['cert_dir'] = certdir
         self.token = None
 
     def _get_token(self, token_ep: str, req_headers: Mapping = {}, **kwargs):
@@ -125,6 +128,22 @@ class PDPPublishingClient:
         """
         # not yet implemented
         return None
+
+    def _get_certificate(self, certdir: Union[Path,str], profname: str) -> Tuple[str,str]:
+        """
+        return a tuple containing paths to a certificate and key to use to authenticate to 
+        the service with.
+
+        This can be overridden by a subclass to customize the matching of profiles to certificates.
+
+        :param Path|str certdir: the path to a directory containing certificates and keys for 
+                                 multiple profiles
+        :param str     profname: the name for the client profile desired.  (A profile usually maps 
+                                 to a user-role combination.)
+        :raises ClientAuthProfileNotFound:  if a matching certificate could not be found
+        :returns:  a 2-tuple containing the certificate and key
+        """
+        return get_client_cert_pair(certdir, profname)
 
     def _handle_request(self, meth="GET", sipid: str=None, path: str=None, input: Mapping=None):
         url = self.baseurl
@@ -140,9 +159,13 @@ class PDPPublishingClient:
 
         # set up authentication
         kwargs = {}
-        if self.authcfg.get('client_cert'):
+        if self.authcfg.get('client_cert') and self.authcfg.get('client_key'):
             # configured to send X.509 certificate
-            kwargs['cert'] = (self.authcfg['client_cert'], self.athcfg['client_key'])
+            kwargs['cert'] = (self.authcfg['client_cert'], self.authcfg['client_key'])
+        elif self.authcfg.get('cert_dir'):
+            # configured to send X.509 certificate; choose the configured profile
+            kwargs['cert'] = self._get_certificate(self.authcfg['cert_dir'],
+                                                   self.authcfg.get('default_profile', 'pdp'))
         elif self.authcfg.get('auth_key'):
             # configured to send a bearer auth key
             hdrs['Authorization'] = f"Bearer {self.authcfg['auth_key']}"
@@ -166,7 +189,8 @@ class PDPPublishingClient:
 
         # now send request
         try:
-            resp = requests.request(meth, url, headers=hdrs, json=input, **kwargs)
+            resp = requests.request(meth, url, headers=hdrs, json=input,
+                                    verify=self.cfg.get('verify_site'), **kwargs)
             msg = resp.reason
             if meth in ["HEAD", "DELETE"]:
                 output = resp.status_code >= 200 and resp.status_code < 300
@@ -196,7 +220,10 @@ class PDPPublishingClient:
             elif input and resp.status_code == 400:
                 raise BadSIPInputError(msg)
 
-            elif input and resp.status_code == 409:
+            elif resp.status_code == 409:
+                if output and 'validation error' in msg:
+                    raise SIPValidationFailure(output.get("pdr:sipid","(sip)"), msg,
+                                               output.get("pdr:errors", []))
                 raise SIPConflictError(msg)
 
             elif resp.status_code > 500:
@@ -212,8 +239,9 @@ class PDPPublishingClient:
                                  message="Expected JSON response; got "+resp.text) from ex
             
         except requests.RequestException as ex:
-            raise PDRServiceException("PDP", "Failed to connect to remote publishing service: "+
-                                       str(ex)) from ex
+            raise PDRServiceException("PDP", path,
+                                      message="Failed to connect to remote publishing service: "+
+                                      str(ex)) from ex
 
     def create_sip(self, resmd: Mapping) -> Mapping:
         """
@@ -241,9 +269,40 @@ class PDPPublishingClient:
                   can occur if the `service_endpoint` configuration paramter is incorrect, or if the
                   service is down.
         """
-        return self._create(resmd, False)
+        return self._sendrmd(resmd, False, True)
 
-    def _create(self, resmd: Mapping, publish: bool=False):
+    def update_sip(self, resmd: Mapping, cancreate: bool=True) -> Mapping:
+        """
+        update an SIP on the server.
+
+        Note that the server may modify metadata before saving it to ensure its compliance 
+        with the PDP SIP conventions (e.g. "pdp0", "pdp1").  
+
+        :param dict resmd:  the NERDm Resource metaadata describing the SIP to publish
+        :param bool cancreate:  If True (default), create the SIP if it doesn't exist
+        :return:  the modified NERDm description of the created SIP
+                  :rtype: Mapping
+
+        :raises PDRServiceAuthFailure:  if invalid authentication credentials were submitted or 
+                  the attempt to obtain authentication credentials fails
+        :raises UnauthorizedPublishingRequest:  if the authenticated caller is not authorized to 
+                  submit this particular SIP for publication.  Generally, users are restricted 
+                  to submitting an SIP with an SIP identifier with certain configured prefixes.  
+        :raises BadSIPInputError:  if the submitted metadata is invalid or does not describe a 
+                  valid resource to publish.  
+        :raises SIPConflictError:  if this request occurs while the SIP is already in the process of
+                  being published.  When this occurs, the user must wait until the SIP reaches 
+                  "published" status before submitting a revision.  
+        :raises PDRServerError:  if an unexpected server error occured 
+        :raises PDRServiceException:  if this client failed to connect to the remote service.  This 
+                  can occur if the `service_endpoint` configuration paramter is incorrect, or if the
+                  service is down.
+        """
+        if cancreate:
+            cancreate=None
+        return self._sendrmd(resmd, False, cancreate)
+
+    def _sendrmd(self, resmd: Mapping, publish: bool=False, assumecreate: bool=None):
         sipid = resmd.get('pdr:sipid')
         pdrid = resmd.get('@id')
         if not sipid:
@@ -252,6 +311,13 @@ class PDPPublishingClient:
                                        "'pdr:sipid' properties")
             sipid = arkpfx.sub('', pdrid)
             resmd['pdr:sipid'] = sipid
+
+        if assumecreate is not None:
+            # check the status of the SIP
+            if assumecreate and self.sip_is_open(sipid):
+                raise SIPConflictError(sipid, "SIP already exists; won't overwrite (being pedantic)")
+            if not assumecreate and not self.sip_is_open(sipid):
+                raise SIPNotFoundError(sipid, "SIP doesn't exist yet; won't create (being pedantic)")
 
         path = sipid
         if publish:
@@ -341,6 +407,20 @@ class PDPPublishingClient:
              status to address the issue.
         """
         return self._handle_request("GET", sipid, sipid+"/:status")  # may raise exception
+
+    def sip_is_open(self, sipid: str):
+        """
+        return True if there exists an unpublished SIP submitted to the server.
+
+        An SIP is considered open if its status state is anything other than "notfound" or "published".
+        """
+        try:
+            stat = self.get_status(sipid)
+            if stat.get('state') in ['not found', 'published']:
+                return False
+            return True
+        except SIPNotFoundError:
+            return False
 
     def delete(self, sipid: str):
         """
@@ -554,5 +634,45 @@ class PDPPublishingClient:
                   can occur if the `service_endpoint` configuration paramter is incorrect, or if the
                   service is down.
         """
-        return self._create(resmd, True)
+        return self._sendmd(resmd, True, True)
+
+class ClientAuthProfileNotFound(Exception):
+
+    def __init__(self, message: str, certdir, cert, key):
+        """
+        create the exception.
+
+        :param str      message:  the message describing what could not be found
+        :param str|Path certdir:  the path to the certificate directory that could not be found
+        :param str|Path    cert:  the path to the certificate file that could not be found
+        :param str|Path     key:  the path to the private key file that could not be found
+        """
+        super(ClientAuthProfileNotFound, self).__init__(message)
+        self.certdir = certdir
+        self.cert    = cert
+        self.key     = key
+
+def get_client_cert_pair(certdir: Union[Path,str], profname: str) -> Tuple[str,str]:
+    """
+    return the paths to the client certificate and associated private key for a given profile.
+
+    This implementation will look in the ``certdir`` directory for a pair of files with base-names 
+    matching ``profname`` and with `.crt.pem` and `.key.pem` extensions.  
+    """
+    if not isinstance(certdir, Path):
+        certdir = Path(str(certdir))
+    if not certdir.is_dir():
+        raise ClientAuthProfileNotFound("Authentication profile directory not found: "+str(certdir), certdir)
+            
+    key = certdir/f"{profname}.key.pem"
+    cert = certdir/f"{profname}.crt.pem"
+
+    if not cert.is_file():
+        raise ClientAuthProfileNotFound(f"No certificate matching profile {profname} found in {certdir}",
+                                        cert=cert)
+    if not key.is_file():
+        raise ClientAuthProfileNotFound(f"No private key found for {profname} certificate found in {certdir}",
+                                        key=key)
+
+    return (str(cert), str(key))
 
