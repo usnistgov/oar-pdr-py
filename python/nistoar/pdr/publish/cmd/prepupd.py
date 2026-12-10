@@ -59,6 +59,9 @@ def load_into(subparser: argparse.ArgumentParser, current_dests: list=None, as_c
                    help="the base URL for the Distribution Service used to pull the last published "+
                         "head bag from which to create the SIP bag for the next version.  This will "+
                         "override the service endpoint provided in the configuration")
+    p.add_argument("--bag-name", metavar='DIRNAME', type=str, dest='bagname',
+                   help="the name to give to the SIP metadata bag (in the output directory).  If not "+
+                        "provided, it will default to the AIP identifier.")
 
     return None
 
@@ -77,6 +80,7 @@ def process_options(args, config):
                 args.outdir = args.workdir/args.outdir
         else:
             args.outdir = args.workdir
+    args.outdir = Path(args.outdir)
 
     rcfg = config.setdefault('repo_access', {})
     if args.mdsvcurl:
@@ -121,13 +125,13 @@ def execute(args, config: Mapping=None, log: Logger=None):
         usenm = usenm[:4]+"..."+usenm[-4:]
     log = log.getChild(usenm)
 
-    outbag = args.outdir/aipid
+    outbag = args.outdir/(args.bagname or aipid)
     if outbag.exists():
-        raise CommandFailure(args.cmd, "Output bag already exists: "+outbag, 2)
+        raise CommandFailure(args.cmd, "Output bag already exists: "+str(outbag), 2)
 
     if 'headbag_cache' not in repocfg:
-        cdir = tempfile.TemporaryDirectory(args.workdir, prefix=f"_headbags.{args.aipid}.")
-        repocfg['headbag_cache'] = cdir
+        cdir = tempfile.TemporaryDirectory(dir=str(args.workdir), prefix=f"_headbags.{aipid}.")
+        repocfg['headbag_cache'] = cdir.name
 
     try:
         svc = UpdatePrepService(repocfg)
@@ -141,6 +145,8 @@ def execute(args, config: Mapping=None, log: Logger=None):
     except Exception as ex:
         raise CommandFailure(args.cmd, "Failed to create bag: "+str(ex), 1)
 
+    # this output is useful when not called directly as a command exec (like via pubpdr initupd)
+    return pdrid, aipid, version
     
 def lookup_latest(pdrid, aipid, args, repocfg):
     baseurl = args.mdsvcurl
@@ -175,7 +181,7 @@ def lookup_latest(pdrid, aipid, args, repocfg):
         if not pdrid:
             pdrid = nerd.get("@id")
         if not aipid:
-            aipid = arkpfxre.sub('', nerd.get('ediid'))
+            aipid = nerd.get("pdr:aipid") or arkpfxre.sub('', nerd.get('ediid'))
         
     return (pdrid, aipid, version)
 

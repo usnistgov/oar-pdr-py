@@ -1,12 +1,15 @@
 """
 A module that provides methods of authentication that can be used by web service implementations.
 """
+import re
 from typing import Mapping, List, Callable
 from logging import Logger
 
 import jwt
 
 from nistoar.pdr.utils.prov import Agent
+
+CNinDNre = re.compile(r"\bCN=([^,/]+)")
 
 class Unauthenticated(Exception):
     """
@@ -104,9 +107,15 @@ def authenticate_via_proxy_x509(svcname: str, env: Mapping, authcfg: Mapping, lo
     authenticate the user assuming that the client provided an X.509 client certificate
     that was validated by the service's reverse proxy server.  If the certificate is valid,
     the proxy server will have provided the following HTTP headers:
-      * OAR_SSL_S_DN -- set to the distinguished name of the certificate's subject
-      * Authorization -- set with a Bearer token with a shared secret, required if a 
-                         ``proxy_key`` was provided in the configuration.
+      * X_CLIENT_VERIFY -- the result of verification where "SUCCESS" indicates that the 
+                           verification against the configured CA was successful.  If the 
+                           verification was unsuccessful, the value will be "FAILED: ", 
+                           followed by a string describing the reason.  "NONE" indicates 
+                           that no client certificate was provided.
+      * X_CLIENT_CN     -- the common name found in the validated certificate.
+      * X_CLIENT_DN     -- the full distiguished name found in the validated certificate
+      * Authorization   -- set with a Bearer token with a shared secret, required if a 
+                           ``proxy_key`` was provided in the configuration.
 
     This function will look for the following properties in the provided configuration dictionary:
 
@@ -120,7 +129,7 @@ def authenticate_via_proxy_x509(svcname: str, env: Mapping, authcfg: Mapping, lo
 
     :param str   svcname: a name to provide as the agent software vehicle
     :param dict      env: the WSGI environment containing the request data
-    :param dict   jwtcfg: the JWT decoding configuration (see above)
+    :param dict  authcfg: the authentication configuration
     :param Logger    log: the logger that can be used to record messages
     :param [str]  agents: an optional list of agent strings to attach to output agent
     :param str client_id: an ID representing the OAR client being used to connect.  If None,
@@ -135,31 +144,35 @@ def authenticate_via_proxy_x509(svcname: str, env: Mapping, authcfg: Mapping, lo
     agents = list(agents) if agents else []
     agents.append(client_id)
 
-    subj = env.get('HTTP_OAR_SSL_S_DN')
-    if not subj:
-        if authcfg.get('raise_on_anonymous'):
-            raise Unauthenticated("OAR_SSL_S_DN not provided")
-        return Agent(svcname, Agent.UNKN, Agent.ANONYMOUS, Agent.PUBLIC, agents)
+    if env.get('HTTP_X_CLIENT_VERIFY'):
+        if authcfg.get('proxy_key'):
+            pkey = env.get('HTTP_AUTHORIZATION').split()
+            if not pkey.startswith('Bearer ') or pkey[len('Bearer '):] != authcfg['proxy_key']:
+                log.error("Proxy server did not provide correct proxy key")
+                raise Unauthenticated("Credentials not validated with proper proxy server key")
+        
+        if env['HTTP_X_CLIENT_VERIFY'].startswith("FAILURE: "):
+            log.warning("Failed to validation x.509 cert with DN: %s",
+                        env.get('HTTP_X_CLIENT_DN', env.get('HTTP_X_CLIENT_CN', '(not specified)')))
+        elif env['HTTP_X_CLIENT_VERIFY'] == "SUCCESS":
+            if env.get('HTTP_X_CLIENT_DN'):
+                m = CNinDNre.search(env['HTTP_X_CLIENT_DN'])
+                if m:
+                    id = m.group(1).split(':', 1)
+                    if len(id) < 2:
+                        id.append('public')
+                    idtp = Agent.USER
+                    if id[1] in authcfg.get('auto_classes', []):
+                        idtp = Agent.AUTO
+                    return Agent(svcname, idtp, id[0], id[1], agents)
+                log.error("Failed to validate client: extract CN from client's DN: %s",
+                          env.get('HTTP_X_CLIENT_DN'))
+            else:
+                log.error("Failed to validate client: X_CLIENT_DN header not set")
 
-    if authcfg.get('proxy_key'):
-        # we're expecting a validation token from the proxy server
-        auth = env.get('HTTP_AUTHORIZATION' 'x').split()
-        if len(auth) < 2 or auth[0] != "Bearer":
-            log.warning("Reverse proxy server did not provide an authentication token")
-            if authcfg.get('raise_on_invalid'):
-                raise Unauthenticated("required proxy key not provided")
-            return Agent(svcname, Agent.UNKN, Agent.ANONYMOUS, Agent.INVALID, agents, 
-                         invalid_reason="Missing proxy auth token")
-        if authcfg['proxy_key'] != auth[1]:
-            log.error("Reverse proxy server presented unrecognized authentication token")
-            if authcfg.get('raise_on_invalid'):
-                raise Unauthenticated("bad proxy key")
-            return Agent(svcname, Agent.UNKN, Agent.ANONYMOUS, Agent.INVALID, agents, 
-                         invalid_reason="bad proxy auth token")
-
-    # parse the subject elements to construct an identity
-    # TODO!
-    return None
+    if authcfg.get('raise_on_anonymous'):
+        raise Unauthenticated(" not provided")
+    return Agent(svcname, Agent.UNKN, Agent.ANONYMOUS, Agent.PUBLIC, agents)
 
 def authenticate_via_jwt(svcname: str, env: Mapping, jwtcfg: Mapping, log: Logger,
                          agents: List[str], client_id: str=None,

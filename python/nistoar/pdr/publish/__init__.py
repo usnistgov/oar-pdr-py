@@ -7,6 +7,7 @@ of an unserialized BagIt bag that conforms to the NIST Preservation Bag Profile;
 publishing model does not require this.  
 """
 from typing import List
+import io, textwrap
 
 from ..exceptions import *
 from ..preserve import CorruptedBagError
@@ -144,13 +145,92 @@ class SIPValidationFailure(SIPStateException):
             msg = f"SIP {sipid} is not fully valid"
             if errors:
                 if len(errors) > 0:
-                    msg += f": {len(errors)} validation errors detected"
+                    msg += f": {len(errors)} validation error{'s' if len(errors) > 1 else ''} detected"
                 elif hasattr(errors[0], 'message'):
                     msg += f": {errors[0].message}"
         super(SIPValidationFailure, self).__init__(sipid, msg)
         self.errors = errors or []
-        
 
+    @classmethod
+    def format_validation_error(cls, verr, ostrm=None):
+        """
+        format a ValidationError object into nice text.  The formatted text will not include
+        a trailing new-line character.
+
+        :param file ostrm:  if provided, write the text to this file-like object and return None; 
+                            otherwise, the formatted text will be returned.
+        """
+        msg = None
+        if not ostrm:
+            msg = io.StringIO()
+            ostrm = msg
+
+        ostrm.write("Failed validating %r for property %s:\n" %
+                    (verr.validator, ".".join([str(p) for p in verr.path])))
+        ostrm.write(textwrap.fill(verr.message, 75, initial_indent='    ', subsequent_indent='    '))
+
+        if msg:
+            return msg.getvalue()
+        return None
+
+    def list_formatted_errors(self):
+        return [self.format_validation_error(e) if hasattr(e, 'validator') else str(e)
+                for e in self.errors]
+        
+    def format_errors(self, ostrm=None):
+        """
+        format the embedded list of errors into formatted text.  The formatted text will not include
+        a trailing new-line character.
+
+        :param file ostrm:  if provided, write the text to this file-like object and return None; 
+                            otherwise, the formatted text will be returned.
+        """
+        msg = None
+        if not ostrm:
+            msg = io.StringIO()
+            ostrm = msg
+
+        started = False
+        for err in self.errors:
+            if started:
+                ostrm.write("\n")
+            else:
+                started = True
+            ostrm.write("- ")
+            if hasattr(err, 'validator'):
+                # looks like a ValidationError
+                self.format_validation_error(err, ostrm)
+            else:
+                ostrm.write(str(err))
+
+        if msg:
+            return msg.getvalue()
+        return None
+
+    def explain(self, ostrm=None):
+        """
+        format the full explanation of validation errors detected as text.  The formatted text 
+        will not include a trailing new-line character.
+
+        :param file ostrm:  if provided, write the text to this file-like object and return None; 
+                            otherwise, the formatted text will be returned.
+        """
+        msg = None
+        if not ostrm:
+            msg = io.StringIO()
+            ostrm = msg
+
+        ostrm.write(str(self))
+        ostrm.write(": \n")
+        self.format_errors(ostrm)
+
+        if msg:
+            return msg.getvalue()
+        return None
+
+        
+        
+        
 class SIPConflictError(SIPStateException):
     """
     An exception indicating that although the SIP appears to be in a legal state, that state is not 

@@ -1268,7 +1268,7 @@ class NERDmBasedBagger(SIPBagger):
         self.ensure_preparation(True, who, _action)
         nerd = self.bagbldr.bag.nerd_metadata_for('', True)
         oldver = nerd.get("version", "")
-        oldnerdfile = os.path.join(self.bagdir, "#old_nerdm.json")
+        oldnerdfile = os.path.join(self.bagdir, "__old_nerdm.json")
         oldnerd = None
         ver = None
         if not vermsg:
@@ -1317,6 +1317,8 @@ class NERDmBasedBagger(SIPBagger):
 
                 try:
                     (incrfield, why) = self._determine_update_level(nerd, oldnerd)
+                    if incrfield < 0:
+                        (incrfield, why) = 2, "metadata update"
                     ver = self._increment_version(oldver, incrfield)
                     if not vermsg:
                         vermsg = why

@@ -1,0 +1,28 @@
+# Third-party dependencies for the pdrpub command
+#
+# To turn into a standalone zipapp (scripts/pdrpub.pyz):
+#
+#   (cd python; python setup.py build)
+#   rsync -az metadata/python/build/lib/nistoar python/build/pdrpub
+#   rsync -az python/build/lib/nistoar python/build/pdrpub
+#   pip install -r scripts/pdrpub-requirements.txt --target python/build/pdrpub
+#   python -m zipapp -p '/usr/bin/python3' \
+#          -m nistoar.pdr.cli.pdrpub.__main__:main \
+#          -o scripts/pdrpub.pyz python/build/pdrpub
+#
+json-spec
+jsonschema==2.4.0
+jsonpath_ng
+requests
+filelock
+crossrefapi
+jsonmerge==1.3.0
+funcsigs
+bagit>=1.6.3,<2.0
+fs>=2.0.21
+pyjwt
+psutil
+ejsonschema @ https://github.com/usnistgov/ejsonschema/archive/master.zip
+pynoid @ https://github.com/RayPlante/pynoid/archive/master.zip
+multibag @ https://github.com/usnistgov/multibag-py/archive/0.6.zip
+

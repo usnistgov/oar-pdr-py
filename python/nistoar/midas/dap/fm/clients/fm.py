@@ -132,11 +132,12 @@ class FileManager:
                 msg = f": {output['message']}" if output and output.get('message') else resp.reason
                 raise FileManagerOpConflict(msg)
 
-            elif resp.status_code > 500:
+            elif resp.status_code >= 500:
                 raise FileManagerServerError(resp.status_code, respath, resp.reason)
 
             elif resp.status_code < 200 or resp.status_code >= 300:
-                msg = f": {output['message']}" if output and output.get('message') else resp.reason
+                msg = output['message'] if output.get('message') else resp.reason
+                msg = f"Unexpected file manager response ({str(resp.status_code)}): {msg}"
                 raise UnexpectedFileManagerResponse(msg, respath, resp.reason, resp.status_code)
 
             return output
