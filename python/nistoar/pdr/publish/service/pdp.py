@@ -523,10 +523,10 @@ class BagBasedPublishingService(SimpleNerdmPublishingService):
         try:
             bagger.finalize(who)
 
-            userdata = None
+            userdata = {}
             md = bagger.bag.nerd_metadata_for('', True)
             if md.get('doi'):
-                userdata = {'doi': md.get('doi')}
+                userdata['doi'] = md.get('doi')
 
             self._validate(sipid, bagger)  # may raise SIPValidationFailure
             userdata['validation_errors'] = []

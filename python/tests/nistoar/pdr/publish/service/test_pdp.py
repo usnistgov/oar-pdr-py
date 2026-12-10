@@ -669,7 +669,7 @@ class TestPDPublishingService(test.TestCase):
         bnerd = bag.nerdm_record(True)
         self.assertEqual(bnerd["@id"], "ark:/88434/ncnr0-hellopk")
         self.assertEqual(bnerd["pdr:sipid"], "ncnr0:hello")
-        self.assertEqual(bnerd['version'], '1.0.0')   # not built from a previous version
+        self.assertEqual(bnerd['version'], '1.0.1')   # not built from a previous version
 
         self.pubsvc.finalize(sipid, ncnrag)
         self.assertEqual(self.pubsvc.status_of("ncnr0:hello").state, status.FINALIZED)
@@ -677,7 +677,7 @@ class TestPDPublishingService(test.TestCase):
         bnerd = bag.nerdm_record(True)
         self.assertEqual(bnerd["@id"], "ark:/88434/ncnr0-hellopk")
         self.assertEqual(bnerd["pdr:sipid"], "ncnr0:hello")
-        self.assertEqual(bnerd['version'], '1.0.0')
+        self.assertEqual(bnerd['version'], '1.0.1')
 
     def test_publish(self):
         nerd = utils.read_json(str(simplenerd))

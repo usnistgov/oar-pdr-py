@@ -264,8 +264,9 @@ class TestPDPApp(test.TestCase):
 
         # nothin' goin' on
         hdrs = {
-            'X_CLIENT_VERIFY': 'SUCCESS',
-            'X_CLIENT_CN':  'nstr1:ncnr'
+            'HTTP_X_CLIENT_VERIFY': 'SUCCESS',
+            'HTTP_X_CLIENT_CN':  'nstr1:ncnr',
+            'HTTP_X_CLIENT_DN':  'emailAddress=curator@nist.gov,CN=nistr1:ncnr,O=NIST'
         }
         req = Req.head(basep+sipid, None, headers=hdrs)
         body = self.app(req.env, req.start)
