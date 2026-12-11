@@ -217,9 +217,16 @@ class MIDASFileManagerClientTest(test.TestCase):
         resp = self.cli.set_space_permissions(spid, upd)
         self.assertEqual(resp, {"ava1": "Write", "gurn": 'Read', "alice": "Share"})
 
-        upd = {"ava1": "None"}
+        # A collaborator can be unshared while the creator retains access.
+        upd = {"gurn": "None"}
         resp = self.cli.set_space_permissions(spid, upd)
-        self.assertEqual(resp, {"ava1": "None", "gurn": 'Read', "alice": "Share"})
+        self.assertEqual(resp, {"ava1": "Write", "gurn": "None", "alice": "Share"})
+
+        # The API reports creator removal as a conflict without changing permissions.
+        with self.assertRaises(FileManagerOpConflict):
+            self.cli.set_space_permissions(spid, {"ava1": "None"})
+
+        self.assertEqual(self.cli.get_space_permissions(spid), resp)
         
         
         

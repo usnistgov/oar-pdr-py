@@ -30,8 +30,10 @@ from functools import reduce
 from ...dbio import (DBClient, DBClientFactory, ProjectRecord, AlreadyExists, NotAuthorized, ACLs,
                      InvalidUpdate, ObjectNotFound, PartNotAccessible, NotEditable, DBIORecordException,
                      ProjectService, ProjectServiceFactory, DAP_PROJECTS)
-from ...dbio.wsgi.project import (MIDASProjectApp, ProjectDataHandler, ProjectInfoHandler,
-                                  ProjectSelectionHandler, ProjectStatusHandler, ServiceApp)
+from ...dbio.wsgi.project import (
+    MIDASProjectApp, ProjectDataHandler, ProjectInfoHandler,
+    ProjectSelectionHandler, ProjectStatusHandler, ProjectACLsHandler, ServiceApp
+)
 from ...dbio import status, ANONYMOUS, PUBLIC_GROUP, restore
 from ..review import DAPReviewer, DAPNERDmReviewValidator
 from ..extrev import ExternalReviewException, create_external_review_client
@@ -3265,6 +3267,39 @@ class DAPServiceFactory(ProjectServiceFactory):
         return out
 
     
+class DAPProjectACLsHandler(ProjectACLsHandler):
+    """Synchronize effective individual and group access through FM."""
+
+    def _save_acls(self, prec, previous_acls):
+        from .permissions import (
+            PermissionResolver,
+            record_acls,
+            review_file_role,
+            synchronize_record,
+        )
+
+        if not prec.authorized(ACLs.ADMIN):
+            raise NotAuthorized(self.who.actor, "update record permissions")
+
+        if self.svc._fmcli:
+            resolver = PermissionResolver(self.svc.dbcli)
+            maximum = review_file_role(prec)
+            before = resolver.permissions(previous_acls, maximum)
+            after = resolver.permissions(record_acls(prec), maximum)
+
+            # Preserve access supplied by another group or a direct share.
+            changed = {
+                username
+                for username in set(before) | set(after)
+                if before.get(username) != after.get(username)
+            }
+            synchronize_record(
+                self.svc, prec, after, before, users=changed
+            )
+
+        super()._save_acls(prec, previous_acls)
+
+
 class DAPApp(MIDASProjectApp):
     """
     A MIDAS ServiceApp supporting a DAP service following the mds3 conventions
@@ -3285,6 +3320,7 @@ class DAPApp(MIDASProjectApp):
         self._data_update_handler = DAPProjectDataHandler
         self._info_update_handler = DAPProjectInfoHandler
         self._selection_handler = DAPProjectSelectionHandler
+        self._acls_update_handler = DAPProjectACLsHandler
 
 class DAPProjectDataHandler(ProjectDataHandler):
     """
