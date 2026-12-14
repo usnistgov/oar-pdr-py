@@ -182,8 +182,9 @@ class TestAuthFuncs(test.TestCase):
 
         req['HTTP_X_CLIENT_CN'] = 'nistr'
         req['HTTP_X_CLIENT_DN'] = 'emailAddress=curator@nist.gov,CN=nistr,O=NIST'
-        who = auth.authenticate_via_proxy_x509("pdp", req, {'auto_classes': ['public']},
-                                               rootlog, ['csh'], 'pdrpub')
+        req['HTTP_X_CLIENT_ISSUER'] = 'O=NIST,OU=RDCO,CN=PDR App,emailAddress=datasupport@nist.gov'
+        authcfg = {'auto_classes': ['public'], 'issuer_dn': req['HTTP_X_CLIENT_ISSUER']}
+        who = auth.authenticate_via_proxy_x509("pdp", req, authcfg, rootlog, ['csh'], 'pdrpub')
         self.assertEqual(who.vehicle, "pdp")
         self.assertEqual(who.actor, "nistr")
         self.assertEqual(who.actor_type, who.AUTO)
@@ -203,6 +204,17 @@ class TestAuthFuncs(test.TestCase):
         with self.assertRaises(auth.Unauthenticated):
             auth.authenticate_via_proxy_x509("pdp", req, {'raise_on_anonymous': True},
                                              rootlog, ['csh'], 'pdrpub')
+
+        # Fail because issuer does not match
+        req['HTTP_X_CLIENT_VERIFY'] = "SUCCESS"
+        req['HTTP_X_CLIENT_ISSUER'] = 'O=NIST,OU=RDCO,CN=PDR DiffApp,emailAddress=datasupport@nist.gov'
+        who = auth.authenticate_via_proxy_x509("pdp", req, authcfg, rootlog, ['csh'], 'pdrpub')
+        self.assertEqual(who.vehicle, "pdp")
+        self.assertEqual(who.actor, "anonymous")
+        self.assertEqual(who.actor_type, who.UNKN)
+        self.assertEqual(who.agent_class, "public")
+        self.assertEqual(who.groups, ('public',))
+        self.assertEqual(who.delegated, ('csh', 'pdrpub',))
 
         del req['HTTP_X_CLIENT_VERIFY']
         who = auth.authenticate_via_proxy_x509("pdp", req, {}, rootlog, ['csh'], 'pdrpub')
