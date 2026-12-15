@@ -87,6 +87,9 @@ class LegacyNPSFeedbackHandler(HandlerWithJSON):
             status = self._get_review_status_for(id)
         
         except dbio.NotAuthorized as ex:
+            # this response assumes that authentication was successful and that the NPS operational 
+            # identity has been properly configured.  If so, this error occurs because the
+            # NPS identity has not yet been given write access to the record. 
             return self.send_error_obj(409, "Not Reviewable",
                                        "Record has not been submitted for review, yet", {"id": id})
         except dbio.ObjectNotFound as ex:
@@ -205,6 +208,10 @@ class LegacyNPSServiceApp(ServiceApp):
     """
 
     def __init__(self, service_factory: ProjectServiceFactory, log: Logger, config: Mapping={}):
+        authcfg = config.setdefault('authentication', {})
+        authcfg.setdefault('raise_on_anonymous', True)
+        authcfg.setdefault('raise_on_invalid', True)
+
         super(LegacyNPSServiceApp, self).__init__("legacyNPS", log, config)
         self.svcfact = service_factory
 
@@ -234,6 +241,10 @@ class ExternalReviewApp(AuthenticatedWSGIApp):
     system_name = "nps1"
 
     def __init__(self, config: Mapping, dbio_client_factory: dbio.DBClientFactory=None, base_ep: str=None):
+        authcfg = config.setdefault('authentication', {})
+        authcfg.setdefault('raise_on_anonymous', True)
+        authcfg.setdefault('raise_on_invalid', True)
+
         log = deflog
         if config.get('base_log_name'):
             log = logging.getLogger(config['base_log_name'])

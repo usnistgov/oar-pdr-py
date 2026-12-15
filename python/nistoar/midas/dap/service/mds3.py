@@ -3166,6 +3166,8 @@ class DAPService(ProjectService):
         try:
             # Create restorer from archived_at URL
             pubclient = self.dbcli.client_for(self._DEF_LATEST_COLL)
+            if not prec.status.archived_at:
+                self.log.warning("Published DAP record status is missing archived_at!")
             restorer = self._get_restorer_for(prec)
 
             pubdata = restorer.get_data()   # convert to latest? (Not nec. if from data.nist.gov)
@@ -3177,10 +3179,16 @@ class DAPService(ProjectService):
                 prec.status.set_state(status.PUBLISHED)
             prec.status.act(self.STATUS_ACTION_RESTORE, msg or defmsg, self.who.actor)
             prec.save()
-            
+
         except Exception as ex:
-            self.log.error("Failed to save restored record for project, %s: %s",
-                           prec.id, str(ex))
+            if isinstance(ex, ObjectNotFound):
+                msg = "Failed to restore record from last published version"
+            elif isinstance(ex, NotAuthorized):
+                msg = "Failed to save restored record for project"
+            else:
+                msg = "Unexpected failure restoring record"
+
+            self.log.exception("%s, %s: %s", msg, prec.id, str(ex))
             provact.message = "Failed to save restored data due to internal error"
             raise
         finally:

@@ -1249,8 +1249,11 @@ class ProjectStatusHandler(ProjectRecordHandler):
         except dbio.ObjectNotFound as ex:
             return self.send_error_resp(404, "ID not found",
                                         "Record with requested identifier not found", self._id)
-        except dbio.InvalidUpdate as ex:
-            return self.send_error_resp(400, "Request creates an invalid record", ex.format_errors())
+        except dbio.InvalidRecord as ex:
+            if action == 'submit':
+                return self.send_error_resp(400, "Record is not ready for submission", ex.format_errors())
+            return self.send_error_resp(400, f"{action} request produces an invalid record",
+                                        ex.format_errors())
         except dbio.NotEditable as ex:
             return self.send_error_resp(409, "Not in editable state", "Record is not in state=edit or ready")
         except dbio.NotSubmitable as ex:
