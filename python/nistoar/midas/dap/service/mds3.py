@@ -2777,8 +2777,8 @@ class DAPService(ProjectService):
             # We just can't.  We won't.
             options['do_review'] = False
         if self._extrevcli and options.get('do_review'):
-            # refresh the record
-            _prec = self.dbcli.get_record_for(id, ACLs.ADMIN)
+            # Submission has already checked ADMIN and switched the author to read-only.
+            _prec = self.dbcli.get_record_for(id, ACLs.READ)
             version = _prec.data.get('version') or _prec.data.get('@version') or '1.0.0'
             try:
                 revopts = dict((k,v) for k,v in options.items()
@@ -3175,9 +3175,9 @@ class DAPService(ProjectService):
 
         # populate file space
         if self._fmcli:
-            nerdfiles = self._store.open(prec.id).files.get_files()
-            dfiles = [n.get('filepath','') for n in nerdfiles if not nerdutils.is_type(n, "Collection")]
-            self._fmcli.revive_space(prec.id, self.who.actor, dfiles)
+            # The File Manager needs the file and folder records, including their type and checksum.
+            files = self._store.open(prec.id).files.get_files()
+            self._fmcli.revive_space(prec.id, self.who.actor, files)
         
         if not prec.data.get('version', "").endswith('+'):
             prec.data['version'] = prec.data.get('version', "") + "+"
