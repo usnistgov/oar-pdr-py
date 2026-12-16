@@ -26,7 +26,8 @@ from webdav3.exceptions import WebDavException
 from .clients import NextcloudApi, FMWebDAVClient
 from .exceptions import *
 from nistoar.base.config import merge_config, ConfigurationException
-from nistoar.pdr.utils import read_json, write_json
+from nistoar.jobmgt import PENDING, RUNNING
+from nistoar.pdr.utils import LockedFile, read_json, write_json
 from nistoar.pdr import def_etc_dir
 
 # forward declare
@@ -841,7 +842,12 @@ class FMSpace:
         else:
             raise scan.FileManagerScanException("unrecognized scan type requested: "+type)
 
-        scanid = driver.launch_scan()
+        # Workers refreshing the same DAP must share one pending or running scan.
+        with LockedFile(scanq.qdir / f".{self._spname}.scan.lock", "a"):
+            job = scanq.get_job(self.id)
+            if job and job.state in (PENDING, RUNNING):
+                return self.get_scan(job.info["args"][0])
+            scanid = driver.launch_scan()
 
         report = self.root_dir/self.system_folder/self.scan_report_filename_for(scanid)
         try: 
@@ -889,9 +895,12 @@ class FMSpace:
                 if not parent.is_dir():
                     raise ConfigurationException("Cannot create scan_queue.jobdir directory: "+
                                                  "parent does exist as a directory")
-                os.mkdir(jobdir)
+                jobdir.mkdir(exist_ok=True)
             
-            scan.set_slow_scan_queue(jobdir, qcfg)
+            # Queue recovery reads and writes a file shared by all workers.
+            with LockedFile(jobdir / ".queue.lock", "a"):
+                if not scan.slow_scan_queue:
+                    scan.set_slow_scan_queue(jobdir, qcfg)
 
         return scan.slow_scan_queue
 
