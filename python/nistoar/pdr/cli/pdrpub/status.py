@@ -7,7 +7,7 @@ from logging import Logger
 from pathlib import Path
 
 from nistoar.base.config import ConfigurationException
-from nistoar.pdr.utils.cli import CommandFailure, explain
+from nistoar.pdr.utils.cli import CommandFailure, SilentExit, explain
 from nistoar.pdr.utils.io import write_json, read_nerd
 from nistoar.pdr.exceptions import IDNotFound, PDRServerError
 from nistoar.pdr.cli.pdrpub import comm as pdrpub
@@ -146,7 +146,7 @@ def execute(args, config: Mapping=None, log: Logger=None):
         stat['diffs'] = calc_diffs(nerd, args.sip, log)
 
     if not args.silent:
-        summarize(stat, args, config)
+        summarize(stat, args, config, log)
     exit_with_state(nerd.get("pdr:status", {}).get("state"))
 
 def calc_diffs(remote_nerd, local_sip, log):
@@ -189,7 +189,7 @@ def exit_with_state(state):
     if exstat:
         raise SilentExit(exstat)
 
-def summarize(stat, args, config):
+def summarize(stat, args, config, log):
     state = stat.get('state')
     if not state:
         raise CommandFailure(args.cmd, f"{args.sipid}: Status data is missing state!", 1)
@@ -209,7 +209,8 @@ def summarize(stat, args, config):
                     json.dump(stat, out, indent=2)
         else:
             if args.quiet and not args.outfile:
-                msg = io.StringIO(f"SIP {args.sipid} Summary")
+                msg = io.StringIO()
+                msg.write(f"SIP {args.sipid} Summary")
                 out = msg
             if args.stateonly:
                 out.write(state)
@@ -243,9 +244,9 @@ def summarize(stat, args, config):
                         for att in stat['history']:
                             out.write(f"\n{att.get('updated')}: {att.get('state', 'unknown state')}")
                             if att.get('state') == status.PUBLISHED:
-                                out.write(f"version {att.get('version', '??')}")
+                                out.write(f" version {att.get('version', '??')}")
                                 if 'bagfiles' in att:
-                                    out.write(f"({len(att['bagfiles'])} bag file")
+                                    out.write(f" ({len(att['bagfiles'])} bag file")
                                     if len(att['bagfiles']) != 1:
                                         out.write('s')
                                     out.write(f")")
@@ -296,7 +297,8 @@ def summarize_notfound(args, config, log):
                     json.dump({"id": args.sipid, "state": status.NOT_FOUND}, out, indent=2)
         else:
             if args.quiet and not args.outfile:
-                msg = io.StringIO(f"SIP {args.sipid} Summary")
+                msg = io.StringIO()
+                msg.write(f"SIP {args.sipid} Summary")
                 out = msg
             if args.stateonly:
                 out.write(stat['state'])
