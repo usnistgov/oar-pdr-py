@@ -18,7 +18,9 @@ Support for the web service frontend is provided via :py:class:`DAPApp` class, a
 of the WSGI-based :ref:class:`~nistoar.web.rest.ServiceApp`.
 """
 import os, re, pkg_resources, random, string, time, math
+import shutil
 from datetime import datetime
+from pathlib import Path
 from logging import Logger
 from collections import OrderedDict
 from collections.abc import Mapping, MutableMapping, Sequence, Callable
@@ -3028,6 +3030,39 @@ class DAPService(ProjectService):
             return not any(r not in names for r in required)
 
         return True
+
+    def _migrate_fs_files(self, prec: ProjectRecord, pdatadir: Mapping) -> None:
+        """Copy the DAP's local files into the upload folder created by PDP."""
+        if (pdatadir.get("type") != "fs" or pdatadir.get("location") != prec.id
+                or not re.fullmatch(r"[\w.-]+:[\w.-]+", prec.id)):
+            raise PublishException("Invalid publication upload folder")
+
+        name = prec.id.replace(":", "_")
+        workspace = Path("/data/nc/oar_api/files") / name / name
+        destination = Path("/data/pdr/pdp1/uploads") / prec.id
+        if not destination.is_dir():
+            raise PublishException(f"Publication upload folder unavailable for {prec.id}")
+
+        try:
+            # Only copy files listed in the DAP and hosted by the PDR.
+            for file in self._store.open(prec.id).files.get_files():
+                if not file.get("downloadURL", "").startswith("pdr:dl:"):
+                    continue
+
+                path = Path(file["filepath"])
+                if (not path.parts or path.is_absolute()
+                        or any(part.startswith((".", "#")) for part in path.parts)):
+                    raise PublishException(f"Invalid publication path: {path}")
+
+                source = workspace / path
+                target = destination / path
+                if source.resolve() != source or target.resolve() != target:
+                    raise PublishException(f"Unexpected symbolic link: {path}")
+
+                target.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(source, target)
+        except (OSError, KeyError, ValueError) as ex:
+            raise PublishException(f"Failed to transfer files for {prec.id}: {ex}") from ex
 
     def _publish(self, prec: ProjectRecord, version: str = None, revsummary: str = None) -> str:
         try:
