@@ -239,12 +239,15 @@ class ProjectService(MIDASSystem):
             #TODO: deal with prov data
             if prec.status.published_as:
                 # restore record to the last published version
+                self.log.info("%s: deletion of draft record requested: "+
+                              "reverting to last published version", prec.id)
                 self._restore_last_published_data(prec,
                                           "Deleted draft revision (restored previously published version)",
                                                   provact)
                 out = prec
             else:
                 # can completely forget this record
+                self.log.info("%s: deletion of unpublished draft requested: throwing it away", prec.id)
                 self.dbcli.delete_record(prec.id)
 
         except Exception as ex:

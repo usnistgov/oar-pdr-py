@@ -143,6 +143,7 @@ def authenticate_via_proxy_x509(svcname: str, env: Mapping, authcfg: Mapping, lo
         svnname = "nistoar"
     agents = list(agents) if agents else []
     agents.append(client_id)
+    why = "Credentials not provided"
 
     if env.get('HTTP_X_CLIENT_VERIFY'):
         if authcfg.get('proxy_key'):
@@ -151,11 +152,23 @@ def authenticate_via_proxy_x509(svcname: str, env: Mapping, authcfg: Mapping, lo
                 log.error("Proxy server did not provide correct proxy key")
                 raise Unauthenticated("Credentials not validated with proper proxy server key")
         
-        if env['HTTP_X_CLIENT_VERIFY'].startswith("FAILURE: "):
-            log.warning("Failed to validation x.509 cert with DN: %s",
-                        env.get('HTTP_X_CLIENT_DN', env.get('HTTP_X_CLIENT_CN', '(not specified)')))
+        if env['HTTP_X_CLIENT_VERIFY'].startswith("FAILED: "):
+            why = str(env.get('HTTP_X_CLIENT_VERIFY')).split(':')[-1].strip()
+            log.warning("Failed to validation x.509 cert with DN: %s: %s",
+                        env.get('HTTP_X_CLIENT_DN', env.get('HTTP_X_CLIENT_CN', '(not specified)')),
+                        why)
+
         elif env['HTTP_X_CLIENT_VERIFY'] == "SUCCESS":
-            if env.get('HTTP_X_CLIENT_DN'):
+            if authcfg.get('issuer_dn') and authcfg['issuer_dn'] != env.get('HTTP_X_CLIENT_ISSUER'):
+                if not env.get('HTTP_X_CLIENT_ISSUER'):
+                    why = "Missing cert issuer"
+                    log.warning("Failed to validate client: %s", why)
+                else:
+                    why = "Incorrect cert issuer"
+                    log.warning("Failed to validate client: %s: %s", why, 
+                                env.get('HTTP_X_CLIENT_ISSUER'))
+
+            elif env.get('HTTP_X_CLIENT_DN'):
                 m = CNinDNre.search(env['HTTP_X_CLIENT_DN'])
                 if m:
                     id = m.group(1).split(':', 1)
@@ -165,13 +178,14 @@ def authenticate_via_proxy_x509(svcname: str, env: Mapping, authcfg: Mapping, lo
                     if id[1] in authcfg.get('auto_classes', []):
                         idtp = Agent.AUTO
                     return Agent(svcname, idtp, id[0], id[1], agents)
-                log.error("Failed to validate client: extract CN from client's DN: %s",
-                          env.get('HTTP_X_CLIENT_DN'))
+                why = "failed to extract CN from client's DN"
+                log.error("Failed to validate client: %s: %s", why, env.get('HTTP_X_CLIENT_DN'))
+
             else:
                 log.error("Failed to validate client: X_CLIENT_DN header not set")
 
     if authcfg.get('raise_on_anonymous'):
-        raise Unauthenticated(" not provided")
+        raise Unauthenticated(why)
     return Agent(svcname, Agent.UNKN, Agent.ANONYMOUS, Agent.PUBLIC, agents)
 
 def authenticate_via_jwt(svcname: str, env: Mapping, jwtcfg: Mapping, log: Logger,

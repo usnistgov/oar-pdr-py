@@ -11,14 +11,14 @@ try:
         prog = "pdrpub"
     args = main(prog, sys.argv[1:])
     sys.exit(0)
-except cli.SilentExit as ex:
-    sys.exit(ex.stat)
 except cli.CommandFailure as ex:
     logging.getLogger(f"{prog} {ex.cmd}").critical(str(ex))
     sys.exit(ex.stat)
 except ConfigurationException as ex:
     logging.getLogger(f"{prog} {ex.cmd}").critical("Config error: "+str(ex))
     sys.exit(4)
+except cli.SilentExit as ex:
+    sys.exit(ex.stat)
 except Exception as ex:
     logging.getLogger(f"{prog}").exception(ex)
     sys.exit(200)

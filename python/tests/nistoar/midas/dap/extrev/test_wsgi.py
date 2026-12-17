@@ -120,6 +120,12 @@ class TestLegacyNPSFeedbackHandler(test.TestCase):
 #        prec.save()
         return prec.id
 
+    def test_config(self):
+        authcfg = self.app.cfg.get('authentication')
+        self.assertIsNotNone(authcfg)
+        self.assertEqual(authcfg.get('raise_on_anonymous'), True)
+        self.assertEqual(authcfg.get('raise_on_invalid'), True)
+
     def test_handle(self):
         path = ""
         req = {
