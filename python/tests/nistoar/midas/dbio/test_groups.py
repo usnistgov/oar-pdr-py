@@ -256,6 +256,49 @@ class TestDBGroups(test.TestCase):
         self.assertTrue(self.dbg.exists("grp0:nist0:ava1:friends"))
         self.assertGreater(grp.modified, grp.created)
 
+    def test_select_for_user(self):
+        owned = self.dbg.create_group("owned")
+        owned.remove_member(self.user)
+        owned.save()
+        owner_member = self.dbg.create_group("owner-member")
+
+        other_cli = self.fact.create_client(base.DMP_PROJECTS, {}, "alice")
+        shared = other_cli.groups.create_group("shared")
+        shared.add_member(self.user)
+        shared.save()
+        other_cli.groups.create_group("unrelated")
+        indirect = other_cli.groups.create_group("indirect")
+        indirect.add_member(shared.id)
+        indirect.save()
+
+        matches = list(self.dbg.select_for_user(self.user))
+        self.assertTrue(all(isinstance(group, base.Group) for group in matches))
+        self.assertCountEqual(
+            [group.id for group in matches],
+            [owned.id, owner_member.id, shared.id]
+        )
+
+    def test_select_for_user_excludes_deactivated(self):
+        active = self.dbg.create_group("active")
+        deactivated = self.dbg.create_group("deactivated")
+        deactivated.deactivate()
+        deactivated.save()
+
+        other_cli = self.fact.create_client(base.DMP_PROJECTS, {}, "alice")
+        shared = other_cli.groups.create_group("deactivated-shared")
+        shared.add_member(self.user)
+        shared.deactivate()
+        shared.save()
+
+        self.assertEqual(
+            [group.id for group in self.dbg.select_for_user(self.user)],
+            [active.id]
+        )
+
+    def test_select_for_user_empty(self):
+        self.dbg.create_group("unrelated")
+        self.assertEqual(list(self.dbg.select_for_user("alice")), [])
+
     def test_select_ids_for_user(self):
         for s in "abcdefghijklmnopqrstuvwxyz":
             self.dbg.create_group("group-"+s)
@@ -325,7 +368,7 @@ class TestDBGroups(test.TestCase):
         self.assertIn(base.PUBLIC_GROUP, matches)
         self.assertEqual(len(matches), 4)
 
-    def test_select_for_user(self):
+    def test_select_for_user_with_shoulder_filter(self):
         # two groups owned by self.user
         g1 = self.dbg.create_group("team-a")
         g2 = self.dbg.create_group("team-b")
@@ -441,8 +484,13 @@ class TestVirtualGroups(test.TestCase):
 
     def test_all_groups_for_withMockPeopleService(self):
         staffdata = {
-            "nist0:ava1": { "ouNumber": "728", "divisionNumber": "730" },
-            "nist0:alice": { "groupNumber": "999" }
+            "nist0:ava1": {
+                "ouOrgID": "728",
+                "divisionOrgID": "730",
+            },
+            "nist0:alice": {
+                "groupOrgID": "999",
+            },
         }
         pplsvc = MockPeopleService(staffdata)
         newcli = self.fact.create_client(base.DMP_PROJECTS, self.clientcfg, self.user)
@@ -465,8 +513,13 @@ class TestVirtualGroups(test.TestCase):
 
     def test_recache_user_groups_withMockPeopleService(self):
         staffdata = {
-            "nist0:ava1": { "ouNumber": "728", "divisionNumber": "730" },
-            "nist0:alice": { "groupNumber": "999" }
+            "nist0:ava1": {
+                "ouOrgID": "728",
+                "divisionOrgID": "730",
+            },
+            "nist0:alice": {
+                "groupOrgID": "999",
+            },
         }
         pplsvc = MockPeopleService(staffdata)
         newcli = self.fact.create_client(base.DMP_PROJECTS, self.clientcfg, self.user)
@@ -497,11 +550,16 @@ class TestVirtualGroups(test.TestCase):
 
     def test_authorized_via_virtual_group(self):
         # Grant read access to a virtual group ID (nistou:728).
-        # A user whose NSD entry maps to ouNumber 728 should pass authorized(),
+        # A user whose NSD entry maps to ouOrgID 728 should pass authorized(),
         # while a user in a different OU and a user absent from NSD should not.
         staffdata = {
-            "nist0:ava1": {"ouNumber": "728", "divisionNumber": "730"},
-            "nist0:bob":  {"groupNumber": "999"},
+            "nist0:ava1": {
+                "ouOrgID": "728",
+                "divisionOrgID": "730",
+            },
+            "nist0:bob": {
+                "groupOrgID": "999",
+            },
         }
         pplsvc = MockPeopleService(staffdata)
         cli = self.fact.create_client(base.DMP_PROJECTS, self.clientcfg, "alice")
