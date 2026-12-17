@@ -2777,8 +2777,8 @@ class DAPService(ProjectService):
             # We just can't.  We won't.
             options['do_review'] = False
         if self._extrevcli and options.get('do_review'):
-            # refresh the record
-            _prec = self.dbcli.get_record_for(id, ACLs.ADMIN)
+            # Submission has already checked ADMIN and switched the author to read-only.
+            _prec = self.dbcli.get_record_for(id, ACLs.READ)
             version = _prec.data.get('version') or _prec.data.get('@version') or '1.0.0'
             try:
                 revopts = dict((k,v) for k,v in options.items()

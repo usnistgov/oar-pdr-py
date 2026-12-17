@@ -224,18 +224,18 @@ class MIDASFileManagerService:
 
         space = self._ensure_space_for(id, foruser)
 
-        # move any previously uploaded files
-        ignore = [FMSpace.trash_folder, FMSpace.hide_folder, "#OLD"]
-        oldfolder = None
-        for file in os.listdir(space.root_dir/space.uploads_folder):
-            if file.startswith('#') or file.startswith('.') or file in ignore:
+        # The uploads folder already grants access to #OLD. Keep a single workspace share.
+        uploads = space.root_dir / space.uploads_folder
+        if not self.wdcli.wdcli:
+            self.wdcli.authenticate()
+        dav = self.wdcli.wdcli
+        oldfolder = space.uploads_davpath + '/#OLD'
+        for file in os.listdir(uploads):
+            if file.startswith(('#', '.')):
                 continue
-            if not oldfolder:
-                oldfolder = space.uploads_davpath+'/#OLD'
-                if not (space.root_dir/'#OLD').exists():
-                    self.wdcli.ensure_directory(oldfolder)
-                    self.nccli.set_user_permissions(foruser, PERM_ALL, oldfolder)
-            self.wdcli.move(space.uploads_davpath+'/'+file, oldfolder+'/'+file)
+            if not (uploads / '#OLD').is_dir():
+                self.wdcli.ensure_directory(oldfolder)
+            dav.move(space.uploads_davpath + '/' + file, oldfolder + '/' + file)
 
         # create the previously published list files
         if published_files:
@@ -278,8 +278,8 @@ class MIDASFileManagerService:
                 filelist = []
                 for file in foldercnts[fldr]:
                     filelist.append(self._format_published_file(file))
-                self.wdcli.wdcli.upload_to(self._filelist2listfile(filelist).encode('utf-8'),
-                                           '/'.join([space.uploads_davpath, fldr, self._PPFName]))
+                target = Path(space.uploads_davpath) / fldr / self._PPFName
+                dav.upload_to(self._filelist2listfile(filelist).encode('utf-8'), str(target))
             summ['folder_count'] = fc - 1  # (don't count '.')
             space._cache_fm_summary(summ)
             
@@ -440,7 +440,7 @@ class MIDASFileManagerService:
         return resp.status_code == 200
 
 PERM_NONE   = 0
-PERM_READ   = 3
+PERM_READ   = 1
 PERM_WRITE  = 7
 PERM_DELETE = 15
 PERM_SHARE  = 29
