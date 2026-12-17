@@ -3138,14 +3138,22 @@ class DAPService(ProjectService):
         provact = Action(Action.PUT, self.who, msg)
         self._restore_last_published_data(prec, msg, provact, False)
 
-        # populate file space
-        if self._fmcli:
-            nerdfiles = self._store.open(prec.id).files.get_files()
-            dfiles = [n.get('filepath','') for n in nerdfiles if not nerdutils.is_type(n, "Collection")]
-            self._fmcli.revive_space(prec.id, self.who.actor, dfiles)
-        
+        # set the version for revision
         if not prec.data.get('version', "").endswith('+'):
             prec.data['version'] = prec.data.get('version', "") + "+"
+        storednerd = self._store.open(prec.id)
+        rmd = storednerd.get_res_data()
+        if rmd.get('version') != prec.data['version']:
+            rmd['version'] = prec.data['version']
+            storednerd.replace_res_data(rmd)
+        self.log.debug("Setting up revision of %s as version %s", prec.id, rmd['version'])
+
+        # populate file space
+        if self._fmcli:
+            nerdfiles = storednerd.files.get_files()
+            dfiles = [n.get('filepath','') for n in nerdfiles if not nerdutils.is_type(n, "Collection")]
+            self._fmcli.revive_space(prec.id, self.who.actor, dfiles)
+            
         return prec
 
     def _restore_last_published_data(self, prec: ProjectRecord, msg: str, foract: Action,
@@ -3194,9 +3202,6 @@ class DAPService(ProjectService):
         finally:
             if not foract:
                 self._record_action(provact)
-
-        
-        
 
 
 class DAPServiceFactory(ProjectServiceFactory):

@@ -31,7 +31,7 @@ class NERDResource(ABC):
     did not exist before, it should be created and filled with some initial data.  Updates to the 
     metadata can be made via :py:method:`replace_res_data`, :py:method:`replace_all_data`, or more
     surgically via the constituent :py:property:`authors`, :py:property:`references`, 
-    :py:property:`files`, and :py:property:`nonfiles` properties.  This interface does attempt to 
+    :py:property:`files`, and :py:property:`nonfiles` properties.  This interface does not attempt to 
     ensure compliance with any standards or conventions or otherwise initialize any property values 
     by default (apart from ensuring all constituents have unique identifiers); this is the job of the 
     client.  Once an update is made via this interface, it is expected to be immediately persisted to
