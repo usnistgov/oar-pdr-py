@@ -205,9 +205,17 @@ class TestFlaskApp(test.TestCase):
         self.assertTrue((sp.root_dir/sp.uploads_folder).is_dir())
         self.assertTrue((sp.root_dir/sp.system_folder).is_dir())
 
-        # start a scan, get a report
-        resp = self.client.post("/mfm1/spaces/"+spid+"/scans", headers=self.authhdrs)
-        rep = resp.json
+        # Hold the first scan pending while the second request arrives.
+        url = "/mfm1/spaces/"+spid+"/scans"
+        queue = sp._get_scan_queue()
+        with patch.object(queue, "run_queued") as run:
+            rep = self.client.post(url, headers=self.authhdrs).json
+            second = self.client.post(url, headers=self.authhdrs).json
+            self.assertEqual(second["scan_id"], rep["scan_id"])
+            run.assert_called_once()
+            self.assertNotIn("relaunch", queue.get_job(spid).info)
+        queue.run_queued()
+        queue.runner.runthread.join(2.0)
 
         # review the empty report
         self.assertIn('scan_id', rep)
