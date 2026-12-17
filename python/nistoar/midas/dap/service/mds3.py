@@ -2764,6 +2764,19 @@ class DAPService(ProjectService):
         if options is None:
             options = {}
 
+        # A revision can include published files that are absent from the upload folder.
+        if (self._fmcli and not _prec.status.published_as
+                and _prec.status.state in (status.EDIT, status.READY)):
+            files = self._store.open(id).files
+            if hasattr(files, 'update_hierarchy'):
+                try:
+                    summary = files.update_hierarchy(wait=True)
+                except NERDStorageException as ex:
+                    self.log.error("%s: Pre-submission file scan failed: %s", id, ex)
+                    raise InvalidUpdate("Could not finish scanning files. Please try submitting again.",
+                                        id) from ex
+                _prec._data.setdefault('file_space', {}).update(summary)
+
         # See parent ProjectService implementation for details about what happens by default.
         # In particular, the generic submission prep and wrap-up from the prep id carried out;
         # however, an overridden version self._submit__impl() (see below) is called.  

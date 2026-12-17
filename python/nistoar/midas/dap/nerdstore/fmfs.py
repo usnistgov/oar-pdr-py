@@ -2,7 +2,9 @@
 an implementation of the nerstore interface that stores nerdm data on local disk but consults the 
 file manager for the files that should be part of the resource.
 """
+import mimetypes
 import os
+import time
 from copy import deepcopy
 from collections import OrderedDict
 from collections.abc import Mapping
@@ -166,13 +168,36 @@ class FMFSFileComps(FSBasedFileComps):
 
         return str(self._upl_dir_id) if self._upl_dir_id is not None else None
 
-    def update_hierarchy(self) -> Mapping:
+    def update_hierarchy(self, wait=False) -> Mapping:
+        """Refresh the file list, waiting for IDs and checksums when submitting a DAP."""
+        if wait and not self._fmcli:
+            raise RemoteStorageException("File Manager unavailable")
         self._ensure_uploads_id()
         if self._fmcli:
+            if wait:
+                deadline = time.monotonic() + 45
+                # A refresh already in progress may predate the last upload.
+                if self.last_scan_id:
+                    self._wait_for_scan(self._get_file_scan(), deadline)
             scan = self._scan_files()
+            if wait:
+                scan = self._wait_for_scan(scan, deadline)
+                for entry in scan['contents']:
+                    missing_data = (entry.get('resource_type') == 'file' and
+                                    (entry.get('size') is None or not entry.get('checksum')))
+                    if entry.get('scan_errors') or not entry.get('fileid') or missing_data:
+                        raise RemoteStorageException(f"Incomplete scan for {entry.get('path')}")
             self._summary = self._update_files_from_scan(deepcopy(scan))
             self._cache_fm_summary(self._summary)
         return self.fm_summary
+
+    def _wait_for_scan(self, scan, deadline):
+        while scan.get('is_complete') is not True:
+            if time.monotonic() >= deadline:
+                raise RemoteStorageException("File scan timed out")
+            time.sleep(1)
+            scan = self._get_file_scan()
+        return scan
 
     def update_metadata(self) -> Mapping:
         self._ensure_uploads_id()
@@ -415,6 +440,9 @@ class FMFSFileComps(FSBasedFileComps):
                         ('hash', entry['checksum']),
                         ('algorithm', { '@type': "Thing", 'tag': SCAN_CHECKSUM_ALGORITHM })
                     ])
+
+            if not fmd.get('mediaType'):
+                fmd['mediaType'] = mimetypes.guess_type(fmd['filepath'])[0] or 'application/octet-stream'
 
             # save to disk
             try:

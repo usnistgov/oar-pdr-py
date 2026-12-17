@@ -249,6 +249,38 @@ class TestMDS3DAPServiceWithFM(test.TestCase):
         self.assertEqual(fs['action'], 'create')
         self.assertEqual(fs['creator'], 'nstr1')
 
+    @patch("nistoar.midas.dap.nerdstore.fmfs.time.sleep")
+    def test_submit_scans_without_manual_refresh(self, sleep):
+        svc = self.create_service()
+        self.fm.get_scan.return_value = dict(read_scan(), contents=[])
+        rec = svc.create_record("new uploads", {
+            "title": "New uploads", "description": "Files uploaded before submission",
+            "topic": [{"scheme": "https://data.nist.gov/od/dm/nist-themes/v2.0", "tag": "Information Technology"}]
+        })
+        scan = read_scan()
+        self.fm.get_scan.side_effect = [dict(scan, is_complete=False, contents=[]), scan]
+
+        self.assertEqual(svc.submit(rec.id).state, mds3.status.SUBMITTED)
+
+        self.assertEqual(svc.get_record(rec.id).file_space['file_count'], 7)
+        files = svc.get_nerdm_data(rec.id, "pdr:f")
+        types = {f['filepath']: f['mediaType'] for f in files if f.get('downloadURL')}
+        self.assertEqual(len(types), 7)
+        self.assertEqual(types['previews/ngc7793-cont.gif'], 'image/gif')
+
+    def test_incomplete_scan_stops_submission(self):
+        svc = self.create_service()
+        rec = svc.create_record("incomplete scan")
+        scan = read_scan()
+        del scan['contents'][0]['fileid']
+        self.fm.get_scan.return_value = scan
+
+        with self.assertRaisesRegex(InvalidUpdate, "scanning files"):
+            svc.submit(rec.id)
+
+        self.assertEqual(svc.get_record(rec.id).status.state, mds3.status.EDIT)
+        self.fm.set_space_permissions.assert_not_called()
+
     def test_sync_to_file_space(self):
         self.create_service()
         self.assertTrue(not self.svc.dbcli.name_exists("goob"))
