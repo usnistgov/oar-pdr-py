@@ -284,6 +284,50 @@ class TestMIDASProjectApp(test.TestCase):
         body = hdlr.handle()
         self.assertIn("400", self.resp[0])
 
+    def test_adv_select_absent_parent_property(self):
+        # file_space is only present on records that have a file space, so a constraint on
+        # file_space.usage has to leave the other records unmatched rather than fail
+        path = ""
+        req = {
+            'REQUEST_METHOD': 'POST',
+            'PATH_INFO': self.rootpath + path
+        }
+        req['wsgi.input'] = StringIO(json.dumps({"name": "Superconductor Metrology",
+                                                 "data": {"title": "Superconductor Metrology"}}))
+        hdlr = self.app.create_handler(req, self.start, path, nistr)
+        hdlr.handle()
+        self.assertIn("201 ", self.resp[0])
+        self.resp = []
+
+        path = ":selected"
+        req = {
+            'REQUEST_METHOD': 'POST',
+            'PATH_INFO': self.rootpath + path
+        }
+
+        # sanity check: the record is there and reachable through the same handler
+        req['wsgi.input'] = StringIO(json.dumps(
+            {"filter": {"$and": [{"data.title": "Superconductor Metrology"}]}}))
+        hdlr = self.app.create_handler(req, self.start, path, nistr)
+        body = hdlr.handle()
+        self.assertIn("200 ", self.resp[0])
+        self.assertEqual(len(self.body2dict(body)), 1)
+        self.resp = []
+
+        req['wsgi.input'] = StringIO(json.dumps(
+            {"filter": {"$and": [{"file_space.usage": 50}]}}))
+        hdlr = self.app.create_handler(req, self.start, path, nistr)
+        hdlr.handle()
+        self.assertIn("204", self.resp[0])
+        self.resp = []
+
+        # the $or side of the same comparison already tolerates the absent property
+        req['wsgi.input'] = StringIO(json.dumps(
+            {"filter": {"$and": [{"$or": [{"file_space.usage": 50}]}]}}))
+        hdlr = self.app.create_handler(req, self.start, path, nistr)
+        hdlr.handle()
+        self.assertIn("204", self.resp[0])
+
     def test_select_by_ids(self):
         path = ""
         req = {

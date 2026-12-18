@@ -477,7 +477,7 @@ class ProtectedRecord(ABC):
         for key, value in and_conditions.items():
             subdict = key.split(".")
             if len(subdict) > 1:
-                if rec[subdict[0]].get(subdict[1]) == value:
+                if rec.get(subdict[0], {}).get(subdict[1]) == value:
                     continue
             else:
                 if rec.get(key) == value:
