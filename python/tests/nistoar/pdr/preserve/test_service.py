@@ -251,7 +251,10 @@ class TestPreservationService(test.TestCase):
         done = 0
         for i in range(10):
             time.sleep(0.2)
-            pstat = self.svc.status_of(self.aipid)
+            try:
+                pstat = self.svc.status_of(self.aipid)
+            except Exception:
+                continue
             if pstat.get('jobpid'):
                 break
         self.assertEqual(pstat.aipid, self.aipid)

@@ -410,7 +410,7 @@ class DAPService(ProjectService):
                     if fmp:
                         self._formatbyext.update(fmp)
                 except Exception as ex:
-                    self.log.warning("Unable to fead format-map file, %s: %s", f, str(ex))
+                    self.log.warning("Unable to read format-map file, %s: %s", f, str(ex))
             
         fmtd = self._formatbyext.get(file_ext)
         if fmtd:
@@ -474,6 +474,7 @@ class DAPService(ProjectService):
         prec = to_DAPRec(self.dbcli.create_record(name, shoulder, foruser, localid), self._fmcli)
         nerd = None
         shoulder = prec.id.split(':', 1)[0]
+        log = self.log.getChild(prec.id)
 
         # create the space in the file-manager
         try:
@@ -509,7 +510,7 @@ class DAPService(ProjectService):
             
             # create a record in the metadata store
             if self._store.exists(prec.id):
-                self.log.warning("NERDm data for id=%s unexpectedly found in metadata store", prec.id)
+                log.warning("NERDm data for this id unexpectedly found in metadata store")
                 self._store.delete(prec.id)
             self._store.load_from(self._new_data_for(prec.id, prec.meta, schemaid), prec.id)
             nerd = self._store.open(prec.id)
@@ -517,10 +518,10 @@ class DAPService(ProjectService):
                 try:
                     prec._data['file_space'].update(nerd.files.update_hierarchy())  # space should be empty
                     if prec.file_space.get('file_count', -2) < 0:
-                        self.log.warning("Failed to initialize file listing from file manager")
+                        log.warning("Failed to initialize file listing from file manager")
                 except Exception as ex:
-                    self.log.exception("Failed to initialize file listing: problem accessing file manager: %s",
-                                       str(ex))
+                    log.exception("Failed to initialize file listing: problem accessing file manager: %s",
+                                  str(ex))
             prec.data = self._summarize(nerd)
 
             if data:
@@ -533,19 +534,20 @@ class DAPService(ProjectService):
                 try:
                     self._store.delete(prec.id)
                 except Exception as ex:
-                    self.log.error("Error while cleaning up NERDm data after create failure: %s", str(ex))
+                    log.error("Error while cleaning up NERDm data after create failure: %s", str(ex))
             try:
                 self.dbcli.delete_record(prec.id)
             except Exception as ex:
-                self.log.error("Error while cleaning up DAP record after create failure: %s", str(ex))
+                log.error("Error while cleaning up DAP record after create failure: %s", str(ex))
             raise
 
         self._record_action(Action(Action.CREATE, prec.id, self.who, prec.status.message))
-        self.log.info("Created %s record %s (%s) for %s", self.dbcli.project, prec.id, prec.name, self.who)
+        log.info("Created %s record %s (%s) for %s", self.dbcli.project, prec.id, prec.name, self.who)
 
         return prec
 
     def _new_data_for(self, recid, meta=None, schemaid=None):
+        log = self.log.getChild(recid)
         if not schemaid:
             schemaid = NERDM_SCH_ID
         out = OrderedDict([
@@ -579,10 +581,10 @@ class DAPService(ProjectService):
             if meta.get("creatorIsContact") is None or meta["creatorIsContact"] or \
                not meta.get('contact'):
                 if meta.get("creatorIsContact") is None:
-                    self.log.warning("DAP client did not set creatorIsContact in creation request")
+                    log.warning("DAP client did not set creatorIsContact in creation request")
                 elif not meta["creatorIsContact"]:
-                    self.log.warning("DAP client set creatorIsContact=%s but contact is unset",
-                                     meta["creatorIsContact"])
+                    log.warning("DAP client set creatorIsContact=%s but contact is unset",
+                                meta["creatorIsContact"])
 
                 cp = OrderedDict()
                 if self.who.get_prop("userName") and self.who.get_prop("userLastName"):
@@ -610,9 +612,9 @@ class DAPService(ProjectService):
                 try:
                     conrec = ps.get_person_by_email(email=out['contactPoint']['hasEmail'])
                 except NSDServerError as ex:
-                    self.log.warning("Unable to get org info on contact from NSD service: %s", str(ex))
+                    log.warning("Unable to get org info on contact from NSD service: %s", str(ex))
                 except Exception as ex:
-                    self.log.exception("Unexpected error while accessing NSD service: %s", str(ex))
+                    log.exception("Unexpected error while accessing NSD service: %s", str(ex))
                 else:
                     if conrec:
                         ro['subunits'] = []
@@ -841,8 +843,9 @@ class DAPService(ProjectService):
             set_state = True
             _prec = self.dbcli.get_record_for(id, ACLs.WRITE)   # may raise ObjectNotFound/NotAuthorized
 
+        log = self.log.getChild(_prec.id)
         if not self._store.exists(id):
-            self.log.warning("NERDm data for id=%s not found in metadata store", _prec.id)
+            log.warning("NERDm data for id=%s not found in metadata store", _prec.id)
             nerd = self._new_data_for(_prec.id, _prec.meta)
             self._store.load_from(nerd)
         nerd = self._store.open(id)
@@ -964,8 +967,8 @@ class DAPService(ProjectService):
             raise
 
         except Exception as ex:
-            self.log.error("Failed to clear requested NERDm data, %s: %s", _prec.id, str(ex))
-            self.log.warning("Partial update is possible")
+            log.error("Failed to clear requested NERDm data: %s", str(ex))
+            log.warning("Partial update is possible")
             if provact:
                 provact.message = "Failed to clear requested NERDm data"
                 self._record_action(provact)
@@ -984,7 +987,7 @@ class DAPService(ProjectService):
             _prec.save()
 
         except Exception as ex:
-            self.log.error("Failed to saved DBIO record, %s: %s", prec.id, str(ex))
+            log.error("Failed to saved DBIO record: %s", str(ex))
             raise
 
         finally:
@@ -1000,10 +1003,11 @@ class DAPService(ProjectService):
 
         if prec.status.state not in [status.EDIT, status.READY]:
             raise NotEditable(id)
+        log = self.log.getChild(prec.id)
 
         if not nerd:
             if not self._store.exists(id):
-                self.log.warning("NERDm data for id=%s not found in metadata store", prec.id)
+                log.warning("NERDm data not found in metadata store")
                 nerd = self._new_data_for(prec.id, prec.meta)
                 if prec.data.get("title"):
                     nerd["title"] = prec.data.get("title")
@@ -1033,8 +1037,8 @@ class DAPService(ProjectService):
                 raise
 
         self._save_data(self._summarize(nerd), prec, message, set_action and self.STATUS_ACTION_UPDATE)
-        self.log.info("Updated data for %s record %s (%s) for %s",
-                      self.dbcli.project, prec.id, prec.name, self.who)
+        log.info("Updated data for %s record %s (%s) for %s",
+                 self.dbcli.project, prec.id, prec.name, self.who)
         return data
 
     def _summarize(self, nerd: NERDResource):
@@ -1078,6 +1082,7 @@ class DAPService(ProjectService):
 
     def _update_all_nerd(self, prec: ProjectRecord, nerd: NERDResource,
                          data: Mapping, provact: Action, replace=False):
+        log = self.log.getChild(prec.id)
 
         # filter out properties that the user is not allow to update
         newdata = OrderedDict()
@@ -1207,14 +1212,14 @@ class DAPService(ProjectService):
                 nerd.files.set_file_at(fmd)
 
         except InvalidUpdate as ex:
-            self.log.error("Invalid update to NERDm data not saved: %s: %s", prec.id, str(ex))
+            log.error("Invalid update to NERDm data not saved: %s: %s", prec.id, str(ex))
             if ex.errors:
                 self.log.error("Errors include:\n  "+("\n  ".join([str(e) for e in ex.errors])))
             raise
         except Exception as ex:
             provact.message = "Failed to save NERDm data update due to internal error"
-            self.log.error("Failed to save NERDm metadata: "+str(ex))
-            self.log.warning("Failed NERDm save may have been partial")
+            log.error("Failed to save NERDm metadata: "+str(ex))
+            log.warning("Failed NERDm save may have been partial")
             raise
         
         finally:
@@ -1230,6 +1235,7 @@ class DAPService(ProjectService):
         # LINK_DELIM ("pdr:see") are taken to refer to the list of file and non-file components,
         # respectively.
 
+        log = self.log.getChild(prec.id)
         schemabase = prec.data.get("_schema") or NERDMPUB_SCH_ID
         subacttype = Action.PUT if replace else Action.PATCH
         provact = Action(Action.PATCH, prec.id, self.who, "updating NERDm part")
@@ -1440,7 +1446,7 @@ class DAPService(ProjectService):
                     raise InvalidUpdate(err, id, path, errors=[err])
                 res = nerd.get_res_data()
                 old = res.get(path)
-                res[path] = self._moderate_topic(data, res, doval=doval, replace=replace)
+                res[path] = self._moderate_topic(data, res, doval=doval, replace=replace, log=log)
                 provact.add_subaction(Action(subacttype, prec.id+"#data/topic", self.who, 
                                              "updating topics", self._jsondiff(old, res['topic'])))
                 nerd.replace_res_data(res)
@@ -1507,13 +1513,13 @@ class DAPService(ProjectService):
             # client request error; don't record action
             raise
         except InvalidUpdate as ex:
-            self.log.error("Invalid update to NERDm data not saved: %s: %s", prec.id, str(ex))
+            log.error("Invalid update to NERDm data not saved: %s: %s", prec.id, str(ex))
             if ex.errors:
-                self.log.error("Errors include:\n  "+("\n  ".join([str(e) for e in ex.errors])))
+                log.error("Errors include:\n  "+("\n  ".join([str(e) for e in ex.errors])))
             raise
         except Exception as ex:
-            self.log.error("Failed to save update to NERDm data, %s: %s", prec.id, str(ex))
-            self.log.warning("Partial update is possible")
+            log.error("Failed to save update to NERDm data, %s: %s", prec.id, str(ex))
+            log.warning("Partial update is possible")
             provact.message = "Failed to update NERDm part"
             self._record_action(provact)
             raise
@@ -2085,7 +2091,9 @@ class DAPService(ProjectService):
 
         return out
 
-    def _moderate_topic(self, val: List[Mapping], resmd=None, doval=True, replace=True):
+    def _moderate_topic(self, val: List[Mapping], resmd=None, doval=True, replace=True, log=None):
+        if not log:
+            log = self.log
         if val is None:
             val = []
         if not isinstance(val, Sequence) or isinstance(val, str):
@@ -2104,14 +2112,16 @@ class DAPService(ProjectService):
         for v in val:
             if not isinstance(v, Mapping):
                 raise InvalidUpdate("Not a topic object: "+str(v))
-            v = self._moderate_topic_item(v, terms, doval=doval)
+            v = self._moderate_topic_item(v, terms, doval=doval, log=log)
             if v and not topic_in_list(v, out):
                 out.append(v)
 
         return out
             
 
-    def _moderate_topic_item(self, val: Mapping, terms: Mapping, doval=True):
+    def _moderate_topic_item(self, val: Mapping, terms: Mapping, doval=True, log=None):
+        if not log:
+            log = self.log
         keep = "@id scheme tag".split()
         out = OrderedDict(p for p in val.items() if p[0] in keep)
 
@@ -2121,7 +2131,7 @@ class DAPService(ProjectService):
                                                               self.cfg.get('taxonomy_file_pattern'),
                                                               self.log.getChild('taxonomies'))
                 if self._taxcache.count() == 0:
-                    self.log.error("Failed to locate any taxonomies; unable to validate topic values.")
+                    log.error("Failed to locate any taxonomies; unable to validate topic values.")
 
         if '@id' in out:
             # convert @id to scheme + tag, if possible
@@ -2761,6 +2771,7 @@ class DAPService(ProjectService):
             _prec = self.dbcli.get_record_for(id, ACLs.ADMIN)   # may raise ObjectNotFound/NotAuthorized
         if options is None:
             options = {}
+        log = self.log.getChild(_prec.id)
 
         # See parent ProjectService implementation for details about what happens by default.
         # In particular, the generic submission prep and wrap-up from the prep id carried out;
@@ -2802,7 +2813,7 @@ class DAPService(ProjectService):
 
             except ExternalReviewException as ex:
                 message = "Failed to submit to external review system: " + str(ex)
-                self.log.error(message)
+                log.error(message)
                 # possibly notify
                 _prec.status.set_state(status.UNWELL)
                 _prec.status._data[status._message_p] = message
@@ -2810,7 +2821,7 @@ class DAPService(ProjectService):
 
             except Exception as ex:
                 message = "Unexpected trouble submitting for review: " + str(ex)
-                self.log.exception(message)
+                log.exception(message)
                 # possibly notify
                 _prec.status.set_state(status.UNWELL)
                 _prec.status._data[status._message_p] = message
@@ -2845,8 +2856,9 @@ class DAPService(ProjectService):
                              not due to anything the client did, but rather reflects a system problem
                              (e.g. from a downstream service). 
         """
+        log = self.log.getChild(prec.id)
         if not self._extrevcli:
-            self.log.warning("No External Review system configured to handle DAP records!")
+            log.warning("No External Review system configured to handle DAP records!")
         if options is None:
             options = {}
 
@@ -2885,10 +2897,10 @@ class DAPService(ProjectService):
             # don't save until submission process is complete
 
         except FileManagerException as ex:
-            self.log.warning("Trouble updating file store permissions: %s", str(ex))
+            log.warning("Trouble updating file store permissions: %s", str(ex))
 
         except Exception as ex:
-            self.log.exception("Trouble resetting permission for review: %s", str(ex))
+            log.exception("Trouble resetting permission for review: %s", str(ex))
             raise
 
         return status.SUBMITTED
@@ -2927,7 +2939,7 @@ class DAPService(ProjectService):
                 try:
                     self._fmcli.set_space_permissions(prec.id, { who: "Read" })
                 except FileManagerException as ex:
-                    self.log.error("Failed to write-protect file space: %s", str(ex))
+                    self.log.getChild(prec.id).error("Failed to write-protect file space: %s", str(ex))
 
         # revoke permissions that can change the record
         prec.acls.revoke_perm_from_all(ACLs.WRITE)
@@ -2974,7 +2986,8 @@ class DAPService(ProjectService):
                 try:
                     self._fmcli.set_space_permissions(prec.id, { who: "Write" })
                 except FileManagerException as ex:
-                    self.log.error("Failed to make file space writable again: %s", str(ex))
+                    self.log.getChild(prec.id).error("Failed to make file space writable again: %s",
+                                                     str(ex))
 
         if not for_review:
             # forget about the reviewers
@@ -2986,7 +2999,7 @@ class DAPService(ProjectService):
         canceling all reviews are either canceled or completed but is still in a SUBMITTED state, the 
         record will be returned to the EDIT state.  
         """
-        self.log.debug("%s: Canceling %s review", id, revsys)
+        self.log.getChild(id).debug("Canceling %s review", revsys)
         prec = super().cancel_external_review(id, revsys, revid, infourl) # m.r ObjectNotFound/NotAuthorized
         if prec.status.state == status.SUBMITTED:
             # change a SUBMITTED record back to full edit status (as if never submitted)
@@ -3030,6 +3043,7 @@ class DAPService(ProjectService):
         return True
 
     def _publish(self, prec: ProjectRecord, version: str = None, revsummary: str = None) -> str:
+        log = self.log.getChild(prec.id)
         try:
             nerd = self._store.open(prec.id)
             if self._pubcli:
@@ -3052,24 +3066,23 @@ class DAPService(ProjectService):
                         try:
                             time.sleep(self.cfg['publish']['wait_after_submit'])
                         except Exception as ex:
-                            self.log.warning("Sleep failure likely due to bad wait_after_submit value "+
-                                             "in config: "+str(cfg['publish']['wait_after_submit']))
+                            log.warning("Sleep failure likely due to bad wait_after_submit value "+
+                                        "in config: "+str(cfg['publish']['wait_after_submit']))
                     if not stat:
                         try:
                             stat = self._pubcli.get_status(prec.id)
                         except Exception as ex:
-                            self.log.error("Failed to update SIP publishing status: %s", str(ex))
+                            log.error("Failed to update SIP publishing status: %s", str(ex))
                     
                 except PublishException:
-                    self.log.warning("Canceling publishing request for %s due to detected error (see below)",
-                                     prec.id)
+                    log.warning("Canceling publishing request due to detected error (see below)")
                     try:
                         if stat:
                             if pdatadir:
                                 self._pubcli.delete_data_folder(prec.id)
                             self._pubcli.delete(prec.id)
                     except Exception as ex:
-                        self.log.exception("Failure while canceling publishing request: "+str(ex))
+                        log.exception("Failure while canceling publishing request: "+str(ex))
 
                     raise
 
@@ -3099,9 +3112,9 @@ class DAPService(ProjectService):
 
         except Exception as ex:
             if not isinstance(ex, PublishException):
-                self.log.exception("Problem publishing %s: %s", prec.id, str(ex))
+                log.exception("Problem publishing: %s", str(ex))
             else:
-                self.log.error("Publishing failure: %s", str(ex))
+                log.error("Publishing failure: %s", str(ex))
             if self._notifier:
                 self._notifier.alert("publish.failure", f"Failed to submit {prec.id}",
                                      f"Publishing failure: {str(ex)}", "DAPService",
@@ -3118,7 +3131,8 @@ class DAPService(ProjectService):
             try:
                 prec.save()
             except Exception as ex:
-                self.log.error("Failed to save project record while publishing, %s: %s", prec.id, str(ex))
+                self.log.getChild(prec.id).error("Failed to save project record while publishing: %s",
+                                                 prec.id, str(ex))
                 if isinstance(ex, DBIOException):
                     raise
                 raise DBIORecordException(prec.id,
@@ -3146,7 +3160,7 @@ class DAPService(ProjectService):
         if rmd.get('version') != prec.data['version']:
             rmd['version'] = prec.data['version']
             storednerd.replace_res_data(rmd)
-        self.log.debug("Setting up revision of %s as version %s", prec.id, rmd['version'])
+        self.log.getChild(prec.id).debug("Setting up revision as version %s", rmd['version'])
 
         # populate file space
         if self._fmcli:
@@ -3175,7 +3189,7 @@ class DAPService(ProjectService):
             # Create restorer from archived_at URL
             pubclient = self.dbcli.client_for(self._DEF_LATEST_COLL)
             if not prec.status.archived_at:
-                self.log.warning("Published DAP record status is missing archived_at!")
+                self.log.getChild(prec.id).warning("Published DAP record status is missing archived_at!")
             restorer = self._get_restorer_for(prec)
 
             pubdata = restorer.get_data()   # convert to latest? (Not nec. if from data.nist.gov)
@@ -3196,7 +3210,7 @@ class DAPService(ProjectService):
             else:
                 msg = "Unexpected failure restoring record"
 
-            self.log.exception("%s, %s: %s", msg, prec.id, str(ex))
+            self.log.getChild(prec.id).exception("%s: %s", msg, str(ex))
             provact.message = "Failed to save restored data due to internal error"
             raise
         finally:

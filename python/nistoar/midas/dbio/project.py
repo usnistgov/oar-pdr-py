@@ -191,16 +191,17 @@ class ProjectService(MIDASSystem):
         prec = self.dbcli.create_record(name, shoulder, localid=localid)
         self._set_default_perms(prec.acls)
         shoulder = prec.id.split(':', 1)[0]
+        log = self.log.getChild(prec.id)
 
         prec.status._data["created_by"] = self.who.id  # don't do this: violates encapsulation
         if foruser:
             if self.dbcli.user_id == ANONYMOUS:
-                self.log.warning("%s wants to reassign new record to %s", self.dbcli.user_id, foruser)
+                log.warning("%s wants to reassign new record to %s", self.dbcli.user_id, foruser)
             try:
                 prec.reassign(foruser)  
             except NotAuthorized as ex:
-                self.log.warning("%s: %s not authorized to reassign owner to %s",
-                                 prec.id, self.dbcli.user_id, foruser)
+                log.warning("%s not authorized to reassign owner to %s",
+                            self.dbcli.user_id, foruser)
 
         if meta:
             meta = self._moderate_metadata(meta, shoulder)
@@ -218,7 +219,7 @@ class ProjectService(MIDASSystem):
             prec.save()
 
         self._record_action(Action(Action.CREATE, prec.id, self.who, prec.status.message))
-        self.log.info("Created %s record %s (%s) for %s", self.dbcli.project, prec.id, prec.name, self.who)
+        log.info("Created %s record %s (%s) for %s", self.dbcli.project, prec.id, prec.name, self.who)
         return prec
 
     def _set_default_perms(self, acls: ACLs):
@@ -232,6 +233,7 @@ class ProjectService(MIDASSystem):
         has been published previously.  
         """
         prec = self.dbcli.get_record_for(id, ACLs.DELETE)   # may raise ObjectNotFound/NotAuthorized
+        log = self.log.getChild(prec.id)
 
         out = None
         provact = Action(Action.DELETE, prec.id, self.who, "deleted draft record")
@@ -239,19 +241,18 @@ class ProjectService(MIDASSystem):
             #TODO: deal with prov data
             if prec.status.published_as:
                 # restore record to the last published version
-                self.log.info("%s: deletion of draft record requested: "+
-                              "reverting to last published version", prec.id)
+                log.info("deletion of draft record requested: reverting to last published version")
                 self._restore_last_published_data(prec,
                                           "Deleted draft revision (restored previously published version)",
                                                   provact)
                 out = prec
             else:
                 # can completely forget this record
-                self.log.info("%s: deletion of unpublished draft requested: throwing it away", prec.id)
+                log.info("deletion of unpublished draft requested: throwing it away")
                 self.dbcli.delete_record(prec.id)
 
         except Exception as ex:
-            self.log.error("Failed to delete draft for rec, %s: %s", id, str(ex))
+            log.error("Failed to delete draft record: %s", str(ex))
             provact.message = "Failed to delete draft due to internal error"
             raise
         finally:
@@ -298,8 +299,7 @@ class ProjectService(MIDASSystem):
             prec.save()
             
         except Exception as ex:
-            self.log.error("Failed to save restored record for project, %s: %s",
-                           prec.id, str(ex))
+            self.log.getChild(prec.id).error("Failed to save restored record: %s", str(ex))
             provact.message = "Failed to save restored data due to internal error"
             raise
         finally:
@@ -322,7 +322,7 @@ class ProjectService(MIDASSystem):
 
         try:
             return self._restorer_factory(publoc, prec._cli, self.cfg.get("restore"),
-                                          self.log.getChild("restorer"))
+                                          self.log.getChild(prec.id).getChild("restorer"))
         except DBIOException:
             raise
         except Exception as ex:
@@ -346,7 +346,7 @@ class ProjectService(MIDASSystem):
 
         message = "from %s to %s" % (prec.owner, recipient)
         try:
-            self.log.info("Reassigning ownership of %s %s", id, message)
+            self.log.getChild(id).info("Reassigning ownership of %s %s", id, message)
             prec.reassign(recipient, disown)
             prec.save()
             self._record_action(Action(Action.COMMENT, prec.id, self.who,
@@ -354,7 +354,8 @@ class ProjectService(MIDASSystem):
             return prec.owner
 
         except Exception as ex:
-            self.log.error("Failed to reassign record %s to %s: %s", id, recipient, str(ex))
+            self.log.getChild(id).error("Failed to reassign record %s to %s: %s",
+                                        id, recipient, str(ex))
             raise
 
     def rename_record(self, id, newname: str):
@@ -384,7 +385,7 @@ class ProjectService(MIDASSystem):
             return prec.name
 
         except Exception as ex:
-            self.log.error("Failed to rename record %s to %s: %s", id, newname, str(ex))
+            self.log.getChild(id).error("Failed to rename record %s to %s: %s", id, newname, str(ex))
             raise
 
     def _get_id_shoulder(self, user: Agent, meta: Mapping):
@@ -485,7 +486,7 @@ class ProjectService(MIDASSystem):
         try:
             prec.save()
         except Exception as ex:
-            self.log.error("Failed to save project record, %s: %s", prec.id, str(ex))
+            self.log.getChild(prec.id).error("Failed to save project record: %s", str(ex))
 
     def update_data(self, id, newdata, part=None, message="", _prec=None):
         """
@@ -508,10 +509,11 @@ class ProjectService(MIDASSystem):
         if not _prec:
             set_action = True  # setting the last action will NOT be the caller's responsibility
             _prec = self.dbcli.get_record_for(id, ACLs.WRITE)   # may raise ObjectNotFound/NotAuthorized
+        log = self.log.getChild(_prec.id)
         olddata = None
 
         if _prec.status.state == status.PUBLISHED:
-            self.log.info("%s: Preparing published record for revision", id)
+            log.info("Preparing published record for revision")
             self._prep_for_update(_prec)   # this should change state to EDIT
         if _prec.status.state not in [status.EDIT, status.READY]:
             raise NotEditable(id, state=_prec.status.state)
@@ -568,15 +570,15 @@ class ProjectService(MIDASSystem):
             raise
             
         except Exception as ex:
-            self.log.error("Failed to save update for project, %s: %s", _prec.id, str(ex))
+            log.error("Failed to save update to project data: %s", str(ex))
             provact.message = "Failed to save update due to an internal error"
             raise
 
         finally:
             self._record_action(provact)
 
-        self.log.info("Updated data for %s record %s (%s) for %s",
-                      self.dbcli.project, _prec.id, _prec.name, self.who)
+        log.info("Updated data for %s record %s (%s) for %s",
+                 self.dbcli.project, _prec.id, _prec.name, self.who)
         return self._extract_data_part(data, part, _prec.id)
 
     def _jsondiff(self, old, new):
@@ -662,7 +664,7 @@ class ProjectService(MIDASSystem):
         try:
             prec.save()
         except Exception as ex:
-            self.log.error("Failed to save prepped record for project, %s: %s", prec.id, str(ex))
+            log.getChild(prec.id).error("Failed to save prepped project record: %s", str(ex))
             provact.message = "Failed to save prepped record due to internal error"
             raise
         finally:
@@ -692,10 +694,11 @@ class ProjectService(MIDASSystem):
         if not _prec:
             set_action = True  # setting the last action will NOT be the caller's responsibility
             _prec = self.dbcli.get_record_for(id, ACLs.WRITE)   # may raise ObjectNotFound/NotAuthorized
+        log = self.log.getChild(_prec.id)
         olddata = deepcopy(_prec.data)
 
         if _prec.status.state == status.PUBLISHED:
-            self.log.info("%s: Preparing published record for revision", id)
+            log.info("Preparing published record for revision")
             self._prep_for_update(_prec)   # this should change state to EDIT
         if _prec.status.state not in [status.EDIT, status.READY]:
             raise NotEditable(id, state=_prec.status.state)
@@ -748,7 +751,7 @@ class ProjectService(MIDASSystem):
             raise
 
         except Exception as ex:
-            self.log.error("Failed to save update to project, %s: %s", _prec.id, str(ex))
+            log.error("Failed to save update to project data: %s", str(ex))
             provact.message = "Failed to save update due to an internal error"
             self._record_action(provact)
             raise
@@ -756,8 +759,8 @@ class ProjectService(MIDASSystem):
         else:
             self._record_action(provact)
 
-        self.log.info("Replaced data for %s record %s (%s) for %s",
-                      self.dbcli.project, _prec.id, _prec.name, self.who)
+        log.info("Replaced data for %s record %s (%s) for %s",
+                 self.dbcli.project, _prec.id, _prec.name, self.who)
         return self._extract_data_part(data, part, _prec.id)
 
     def _save_data(self, indata: Mapping, prec: ProjectRecord, message: str, 
@@ -832,6 +835,7 @@ class ProjectService(MIDASSystem):
         if not prec:
             set_state = True
             prec = self.dbcli.get_record_for(id, ACLs.WRITE)   # may raise ObjectNotFound/NotAuthorized
+        log = self.log.getChild(prec.id)
 
         if prec.status.state not in [status.EDIT, status.READY]:
             raise NotEditable(id, state=prec.status.state)
@@ -884,14 +888,14 @@ class ProjectService(MIDASSystem):
             prec.save()
 
         except Exception as ex:
-            self.log.error("Failed to save cleared data for project, %s: %s", tgt, str(ex))
+            log.error("Failed to save cleared data for project, %s: %s", tgt, str(ex))
             provact.message = "Failed to clear requested data due to internal error"
             raise
 
         finally:
             self._record_action(provact)
-        self.log.info("Cleared out data for %s record %s (%s) for %s",
-                      self.dbcli.project, prec.id, prec.name, self.who)
+        log.info("Cleared out data for %s record %s (%s) for %s",
+                 self.dbcli.project, prec.id, prec.name, self.who)
         return True
 
 
@@ -937,13 +941,14 @@ class ProjectService(MIDASSystem):
         if not _prec:
             reset_state = True  # if successful, resetting state will NOT be caller's responsibility
             _prec = self.dbcli.get_record_for(id, ACLs.WRITE)   # may raise ObjectNotFound/NotAuthorized
+        log = self.log.getChild(_prec.id)
 
         stat = _prec.status
         nxtstate = _prec.status.state
         if _prec.status.state not in [status.EDIT, status.READY, status.PROCESSING]:
             raise NotEditable(id, state=_prec.status.state)
 
-        self.log.info("Finalizing %s %s", str(_prec.type), _prec.id)
+        log.info("Finalizing %s %s", str(_prec.type), _prec.id)
         stat.set_state(status.PROCESSING)
         stat.act(self.STATUS_ACTION_FINALIZE, "in progress", self.who.actor)
         _prec.save()
@@ -961,7 +966,7 @@ class ProjectService(MIDASSystem):
             raise
 
         except Exception as ex:
-            self.log.error("Failed to finalize project record, %s: %s", _prec.id, str(ex))
+            log.error("Failed to finalize project record: %s", str(ex))
             emsg = "Failed to finalize due to an internal error"
             self._record_action(Action(Action.PROCESS, _prec.id, self.who, emsg,
                                        {"name": "finalize", "errors": [emsg]}))
@@ -981,8 +986,8 @@ class ProjectService(MIDASSystem):
             stat.act(self.STATUS_ACTION_FINALIZE, message or defmsg, self.who.actor)
             _prec.save()
 
-        self.log.info("Finalized %s record %s (%s) for %s",
-                      self.dbcli.project, _prec.id, _prec.name, self.who)
+        log.info("Finalized %s record %s (%s) for %s",
+                 self.dbcli.project, _prec.id, _prec.name, self.who)
         return stat.clone()
 
     MAJOR_VERSION_LEV = 0
@@ -1005,7 +1010,7 @@ class ProjectService(MIDASSystem):
         note = ""
         res = self._finally_validate(prec)
         if not res:
-            self.log.warning(f"{prec.id}: No final validations applied!")
+            self.log.getChild(prec.id).warning("No final validations applied!")
         elif res.count_failed(REQ) > 0:
             raise InvalidRecord("Final validation checks failed", prec.id,
                                 errors=[t.specification for t in res.failed(REQ)])
@@ -1118,15 +1123,16 @@ class ProjectService(MIDASSystem):
 
         if not _prec:
             _prec = self.dbcli.get_record_for(id, ACLs.ADMIN)   # may raise ObjectNotFound/NotAuthorized
+        log = self.log.getChild(_prec.id)
 
-        self.log.info("%s: submitting %s for review/publication", _prec.id, self.dbcli.project)
+        log.info("submitting %s for review/publication", self.dbcli.project)
 
         # Prepare for the actual submission:  Ensure current state is correct, finalize/validate record.
         # May raise NotSubmitable, NotEditable
         try:
             self._submit__prep(_prec, options)
         except Exception as ex:
-            self.log.error("%s: Submission prep failed: %s", _prec.id, str(ex))
+            log.error("Submission prep failed: %s", str(ex))
             raise
 
         # this record is ready for submission.  Send the record to its post-editing destination,
@@ -1140,7 +1146,7 @@ class ProjectService(MIDASSystem):
 
         except InvalidRecord as ex:
             emsg = "submit process failed: "+str(ex)
-            self.log.error(emsg)
+            log.error(emsg)
             self._record_action(Action(Action.PROCESS, _prec.id, self.who, emsg,
                                        {"name": "submit", "errors": ex.errors}))
             _prec.status.set_state(status.EDIT)
@@ -1150,7 +1156,7 @@ class ProjectService(MIDASSystem):
 
         except Exception as ex:
             emsg = "Submit process failed due to an internal error"
-            self.log.error(emsg)
+            log.error(emsg)
             self._record_action(Action(Action.PROCESS, _prec.id, self.who, emsg,
                                        {"name": "submit", "errors": [emsg]}))
             _prec.status.set_state(status.EDIT)
@@ -1163,7 +1169,7 @@ class ProjectService(MIDASSystem):
         try: 
             statusdata = self._submit__wrapup(poststate, _prec, message, options)
         except Exception as ex:
-            self.log.error("%s: Submission wrap-up failed: %s", _prec.id, str(ex))
+            log.error("Submission wrap-up failed: %s", str(ex))
             raise            
 
         # If there is anything that should be done automatically _after_ submitting (e.g.
@@ -1208,6 +1214,7 @@ class ProjectService(MIDASSystem):
     def _submit__wrapup(self, poststat: str, prec: ProjectRecord, message: str= None, options: Mapping=None):
         # Wrap up the submisstion process: record provenance info, set state and save the
         # record, as needed.
+        log = self.log.getChild(prec.id)
         if poststat:
             if not message:
                 did = "submitted"
@@ -1227,14 +1234,14 @@ class ProjectService(MIDASSystem):
             try:
                 prec.save()
             except Exception as ex:
-                self.log.error("%s: Failed to save record state for submission (%s): %s",
-                               _prec.id, poststat, str(ex))
+                log.error("Failed to save record state for submission (%s): %s",
+                          poststat, str(ex))
                 raise
 
-        self.log.info("Submitted %s record %s (%s) for %s",
-                      self.dbcli.project, prec.id, prec.name, self.who)
+        log.info("Submitted %s record %s (%s) for %s",
+                 self.dbcli.project, prec.id, prec.name, self.who)
         if poststat != status.SUBMITTED:
-            self.log.info("Final status: %s", poststat)
+            log.info("Final status: %s", poststat)
         return prec.status.clone()
 
     def apply_external_review(self, id: str, revsys: str, phase: str, revid: str=None, 
@@ -1279,7 +1286,7 @@ class ProjectService(MIDASSystem):
         if revmd.get('feedback'):
             msg += "; feedback provided"
         self.dbcli.record_action(Action(Action.COMMENT, _prec.id, self.who, msg))
-        self.log.info("%s: %s", _prec.id, msg)
+        self.log.getChild(_prec.id).info(msg)
 
         return _prec.status.state
 
@@ -1302,7 +1309,7 @@ class ProjectService(MIDASSystem):
         self.apply_external_review(id, revsys, "approved", revid, infourl, [], _prec=prec)
 
         if self._sufficiently_reviewed(id, _prec=prec):
-            self.log.info("%s: project is ready for publishing", id)
+            self.log.getChild(prec.id).info("project is ready for publishing")
             prec.status.set_state(status.ACCEPTED)
             prec.save(ACLs.PUBLISH)
 
@@ -1365,6 +1372,7 @@ class ProjectService(MIDASSystem):
         """
         if not _prec:
             _prec = self.dbcli.get_record_for(id, ACLs.PUBLISH)   # may raise ObjectNotFound/NotAuthorized
+        log = self.log.getChild(_prec.id)
         stat = _prec.status
         if stat.state == status.PUBLISHED:
             raise NotSubmitable(_prec.id, "Already published")
@@ -1380,7 +1388,7 @@ class ProjectService(MIDASSystem):
             if reviews and not all(r.get('phase','') == "approved" for r in reviews.values()):
                 raise NotSubmitable(_prec.id, "Not all external reviews are completed")
 
-        self.log.info("Submitting rec, %s, for publication", _prec.id)
+        log.info("Submitting rec for publication")
         try:
             poststat = self._publish(_prec)
             if poststat[0] == status.UNWELL:
@@ -1391,7 +1399,7 @@ class ProjectService(MIDASSystem):
 
         except InvalidRecord as ex:
             emsg = "publishing process failed: "+str(ex)
-            self.log.error(f"{emsg}")
+            log.error(f"{emsg}")
             self._record_action(Action(Action.PROCESS, _prec.id, self.who, emsg,
                                        {"name": "publish", "errors": ex.errors}))
             stat.set_state(status.UNWELL)
@@ -1400,7 +1408,7 @@ class ProjectService(MIDASSystem):
             raise
 
         except SubmissionFailed as ex:
-            self.log.error(str(ex))
+            log.error(str(ex))
             self._record_action(Action(Action.PROCESS, _prec.id, self.who, str(ex),
                                        {"name": "publish", "errors": [str(ex)]}))
             stat.set_state(status.UNWELL)
@@ -1410,7 +1418,7 @@ class ProjectService(MIDASSystem):
 
         except Exception as ex:
             emsg = "Publishing process failed due to an internal error"
-            self.log.exception(ex)
+            log.exception(ex)
             self._record_action(Action(Action.PROCESS, _prec.id, self.who, emsg,
                                        {"name": "publish", "errors": [emsg]}))
             stat.set_state(status.UNWELL)
@@ -1439,8 +1447,8 @@ class ProjectService(MIDASSystem):
             try:
                 _prec.save()
             except Exception as ex:
-                self.log.error("%s: Failed to save record state for publishing (%s): %s",
-                               _prec.id, poststat[0], str(ex))
+                log.error("Failed to save record state for publishing (%s): %s",
+                          _prec.id, poststat[0], str(ex))
                 raise
 
             self.log.info(message)
@@ -1479,6 +1487,7 @@ class ProjectService(MIDASSystem):
         if stat.state != status.PUBLISHED:
             raise NotEditable(_prec.id, "Project not in published state; "+
                                         "thus, it cannot be revised at this time", stat.state)
+        log = self.log.getChild(_prec.id)
 
         self._revise(_prec)
         stat.set_state(status.EDIT)
@@ -1488,11 +1497,11 @@ class ProjectService(MIDASSystem):
         try:
             _prec.save()
         except Exception as ex:
-            self.log.error("%s: unable to save record state after revision setup (%s): %s",
-                           _prec.id, status.EDIT, str(ex))
+            log.error("unable to save record state after revision setup (%s): %s",
+                      status.EDIT, str(ex))
             raise
 
-        self.log.info("%s: set for revising", _prec.id)
+        self.log.getChild(_prec.id).info("set for revising")
         return _prec
 
     def _revise(self, prec: ProjectRecord, options: Mapping=None):
@@ -1532,6 +1541,7 @@ class ProjectService(MIDASSystem):
                              This error is typically not due to anything the client did, but rather 
                              reflects a system problem (e.g. from a downstream service). 
         """
+        log = self.log.getChild(prec.id)
         endstate = status.PUBLISHED    # or could be status.SUBMITTED
         try:
             latestcli = self.dbcli.client_for(self._DEF_LATEST_COLL, AUTOADMIN)
@@ -1563,7 +1573,7 @@ class ProjectService(MIDASSystem):
         except Exception as ex:
             # TODO: back out version?
             msg = "%s: Problem with default publication submission: %s" % (prec.id, str(ex))
-            self.log.error(msg)
+            log.error(msg)
             raise SubmissionFailed(prec.id, msg) from ex
 
         if endstate == status.PUBLISHED:
