@@ -102,7 +102,7 @@ class NERDResource(ABC):
         if isinstance(md.get('references'), list):
             self.references.empty()
             for ref in md.get('references', []):
-                self.references.append(auth)
+                self.references.append(ref)
         if isinstance(md.get('components'), list):
             self.nonfiles.empty()
             self.files.empty()
