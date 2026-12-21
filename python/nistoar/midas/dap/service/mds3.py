@@ -3126,10 +3126,6 @@ class DAPService(ProjectService):
                                           (prec.id, type(ex).__name__, str(ex)))
             stat = prec.status.clone()
 
-        # send signal to websocket service to alert clients
-        if self.dbcli.notifier:
-            self.dbcli.notifier(f"proj-publish,{self.dbcli._projcol},{prec.name}")
-
         return stat
         
     def _revise(self, prec: ProjectRecord):
