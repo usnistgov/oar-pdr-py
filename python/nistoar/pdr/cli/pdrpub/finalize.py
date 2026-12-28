@@ -45,12 +45,12 @@ def load_into(subparser: argparse.ArgumentParser, current_dests: list=None, as_c
     p.add_argument("sip", metavar="DIRorJSONFILE", type=str, 
                    help="the path to the local representation of the SIP.  If the name ends with '.json', "+
                         "it refers a single NERDm JSON file with DIRorJSONFILE. "+
-                        "Otherwise, it must refer to an SIP metadat bag directory.")
+                        "Otherwise, it must refer to an SIP metadata bag directory.")
     p.add_argument("sipid", metavar="SIPID", type=str, nargs='?',
                    help="the identifier that the publishing services knows the SIP by.  This is only "+
                         "required if DIRorJSONFILE refers to a JSON file that does not exist yet.  "+
                         "If not provided, the SIPID will be extracted from the local cache of the SIP "+
-                        "(refered to by DIRorJSONFILE)")
+                        "(referred to by DIRorJSONFILE)")
     return None
 
 def execute(args, config: Mapping=None, log: Logger=None):
@@ -81,7 +81,7 @@ def execute(args, config: Mapping=None, log: Logger=None):
         if not args.sipid:
             args.sipid = pdrpub.determine_sipid(nerd.get("pdr:aipid"))
     if not args.sipid:
-        raise CommandFailure(args.cmd, "Unable to determine SIP ID; provide on commmand-line", 2)
+        raise CommandFailure(args.cmd, "Unable to determine SIP ID; provide on command-line", 2)
     log = log.getChild(args.sipid)
 
     cli = pdrpub.create_pdp_client(args, config)

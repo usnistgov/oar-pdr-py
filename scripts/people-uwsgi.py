@@ -27,7 +27,7 @@ from nistoar.nsd import wsgi, service
 try:
     import uwsgi
 except ImportError:
-    # simulate uwsgi for testing purpose
+    # simulate uwsgi for testing purposes
     from nistoar.testing import uwsgi
     uwsgi = uwsgi.load()
 

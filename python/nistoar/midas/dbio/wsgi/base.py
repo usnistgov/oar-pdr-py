@@ -10,7 +10,7 @@ from .. import DBClient
 
 class DBIOHandler(Handler):
     """
-    a base class for handling requests for DBIO data.  It provides some common utililty functions 
+    a base class for handling requests for DBIO data.  It provides some common utility functions 
     for sending responses and dealing with errors.
     """
     def __init__(self, svcapp: ServiceApp, dbclient: DBClient, wsgienv: dict, start_resp: Callable, 
@@ -25,7 +25,7 @@ class DBIOHandler(Handler):
         :param Callable start_resp:  the WSGI start-response function used to send the response
         :param Agent     who:  the authenticated user making the request.  
         :param str      path:  the relative path to be handled by this handler; typically, some starting 
-                               portion of the original request path has been stripped away to handle 
+                               portion of the original request path has been stripped away to 
                                produce this value.
         :param dict   config:  the handler's configuration; if not provided, the inherited constructor
                                will extract the configuration from ``svcapp``.  Normally, the constructor
@@ -78,7 +78,7 @@ class DBIOHandler(Handler):
 
     def send_error_resp(self, code, reason, explain, id=None, ashead=False):
         """
-        respond to client with a JSON-formated error response.
+        respond to client with a JSON-formatted error response.
         :param int code:    the HTTP code to respond with 
         :param str reason:  the reason to return as the HTTP status message
         :param str explain: the more extensive explanation as to the reason for the error; 

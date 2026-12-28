@@ -190,7 +190,7 @@ paths:
             publication document, access the
             [/mds3/{draftid}/data endpoint](../mds3-draftid--data/get).
           content:
-            "applicaiton/json":
+            "application/json":
               schema:
                 "$ref": "#/components/schemas/ProjectRecord"
         "400":

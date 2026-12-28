@@ -43,7 +43,7 @@ def load_into(subparser: argparse.ArgumentParser, current_dests: list=None, as_c
     p.add_argument("sip", metavar="DIRorJSONFILE", type=str, 
                    help="the path to the local representation of the SIP.  If the name ends with '.json', "+
                         "it refers a single NERDm JSON file with DIRorJSONFILE. "+
-                        "Otherwise, it must refer to an SIP metadat bag directory.")
+                        "Otherwise, it must refer to an SIP metadata bag directory.")
     p.add_argument("--schema-dir", metavar='DIR', type=str, dest='schemadir',
                    help="the path to a directory containing the NERDm schema files.  If not provided, "+
                         "this defaults either to $OAR_ETC_DIR/schemas or, otherwise, the default "+

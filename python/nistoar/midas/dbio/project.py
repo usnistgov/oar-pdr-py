@@ -1592,7 +1592,7 @@ class ProjectServiceFactory:
     def __init__(self, project_type: str, dbclient_factory: DBClientFactory, config: Mapping={},
                  log: Logger=None):
         """
-        create a service factory associated with a particulr DB backend.
+        create a service factory associated with a particular DB backend.
         :param str project_type:  the project data type desired.  This name is usually used as the 
                                   name of the collection in the backend database.  Recognized values
                                   include ``dbio.DAP_PROJECTS`` and ``dbio.DMP_PROJECTS``

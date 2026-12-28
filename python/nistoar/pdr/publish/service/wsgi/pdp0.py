@@ -64,7 +64,7 @@ class PDPApp(ServiceApp):
 
         def send_error_resp(self, code, reason, explain, sipid=None, pdrid=None, extra=None, ashead=False):
             """
-            respond to client with a JSON-formated error response.
+            respond to client with a JSON-formatted error response.
             :param int code:    the HTTP code to respond with 
             :param str reason:  the reason to return as the HTTP status message
             :param str explain: the more extensive explanation as to the reason for the error; 

@@ -13,9 +13,9 @@ This server provides a websocket endpoint for a broadcaster and any number of cl
 (the default is ws://localhost:8735).  Messages sent by a client are ignored; messages sent by 
 the broadcaster are sent out to all connected clients.
 
-Messages are (mostly) arbitrary, comma-delimited strings. Each substring between commas are fields
-of the message.  Messages whose first field is a token that matches configured authorization key 
-identifies the sender as a broadcaster.  The message will be sent to all connected clients with 
+Messages are (mostly) arbitrary, comma-delimited strings. Each substring between commas is a field
+of the message.  Messages whose first field is a token that matches a configured authorization key 
+identify the sender as a broadcaster.  The message will be sent to all connected clients with 
 the authorization key removed.  
 """
 import asyncio
@@ -46,10 +46,10 @@ class WebClientNotifierServer:
     Any message sent by a client is ignored; a message sent by a broadcaster are sent out
     to all the connected clients (and any other broadcasters).  
 
-    All messages is an arbitrary, comma-delimited string.  Each substring between commas is 
-    message field.  A broadcast message is recognized as such if its first field is a token
+    All messages are arbitrary, comma-delimited strings.  Each substring between commas is 
+    a message field.  A broadcast message is recognized as such if its first field is a token
     that matches a broadcast authorization key set at construction time.  This token is 
-    removed from the field before it is distributed to all other clients.
+    removed from the message before it is distributed to all other clients.
     """
     def __init__(self, host=None, port=None, broadcast_key=None, config=None):
         """
@@ -123,7 +123,7 @@ def define_options(progname):
     parser.add_argument("-p", "--port", type=int, default=None, metavar="PORT", dest='port',
                         help="The port to run the WebSocket server on (default: 8765).")
     parser.add_argument("-k", "--broadcast-key", type=str, dest='bkey', metavar="KEY", default=None,
-                        help="The authorization key for identifing messages from DBIO.")
+                        help="The authorization key for identifying messages from DBIO.")
     parser.add_argument("-c", "--config-file", type=str, metavar="FILE", dest='config',
                         help="load server configuration data from FILE.  Other command line " +
                              "options will override the configuration.  It is preferred to " +

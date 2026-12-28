@@ -227,7 +227,7 @@ class PDPPublishingClient:
                 raise SIPConflictError(msg)
 
             elif resp.status_code > 500:
-                raise PDRServerError("PDP", path, resp.status_code, resp.reson)
+                raise PDRServerError("PDP", path, resp.status_code, resp.reason)
 
             elif resp.status_code < 200 or resp.status_code >= 300:
                 raise PDRServerError("PDP", path, resp.status_code, resp.reason)

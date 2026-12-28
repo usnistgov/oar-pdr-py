@@ -208,7 +208,7 @@ class DAPService(ProjectService):
     ``assign_doi``
         a label that indicates when a DOI should be assigned to new records.  Supported values include:
         * ``always``  -- assign a DOI to every newly created record
-        * ``request`` -- assign a DOI on when requested by the system
+        * ``request`` -- assign a DOI when requested by the system
         * ``never``   -- never assign a DOI to a record.
     ``doi_naan``
         the Name Assigning Authority Number to use for the DOI (given as a string)
@@ -3235,7 +3235,7 @@ class DAPServiceFactory(ProjectServiceFactory):
     def __init__(self, dbclient_factory: DBClientFactory, config: Mapping={}, log: Logger=None,
                  nerdstore: NERDResourceStorage=None, project_coll: str=None):
         """
-        create a service factory associated with a particulr DB backend.
+        create a service factory associated with a particular DB backend.
         :param DBClientFactory dbclient_factory:  the factory instance to use to create a DBClient to 
                                  talk to the DB backend.
         :param Mapping  config:  the configuration for the service (see class-level documentation).  
