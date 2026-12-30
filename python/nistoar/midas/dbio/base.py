@@ -883,6 +883,35 @@ class ProjectRecord(ProtectedRecord):
         """
         super(ProjectRecord, self).__init__(projcoll, recdata, dbclient)
 
+        # the state as it stands in the database.  save() compares against this to decide
+        # whether listening clients need to be told that this record moved.
+        self._notified_state = self.status.state
+
+    def save(self, _need_perm=ACLs.WRITE):
+        """
+        save this record and, if its state changed, alert listening clients.
+
+        Notifying from here rather than from each transition means every path that moves a
+        record -- submit, accept, revise, publish, a failure marking it unwell -- is covered
+        by having saved the record, which they all must do anyway.
+        """
+        super(ProjectRecord, self).save(_need_perm)
+        self._notify_state_change(self.status.state)
+
+    def _notify_state_change(self, state):
+        if not self._cli or not self._cli.notifier or state == self._notified_state:
+            # an ordinary save: ACLs, a rename, metadata.  Nothing to announce.
+            return
+
+        self._notified_state = state
+        try:
+            self._cli.notifier.notify(
+                f"proj-status,{self._cli.project},{self.id},{state},{self.name}")
+        except Exception as ex:
+            # a notification is an aside; it must never turn a saved record into a failed one
+            logging.getLogger(__name__).warning("Could not announce %s state change: %s",
+                                                self.id, ex)
+
     def _initialize(self, rec: MutableMapping) -> MutableMapping:
         rec = super(ProjectRecord, self)._initialize(rec)
 
@@ -1527,6 +1556,8 @@ class DBClient(ABC):
             return False
 
         self._delete_from(self._projcoll, id)
+        g._notify_state_change("deleted")
+            
         return True
 
     def record_action(self, act: Action, coll: str = None):

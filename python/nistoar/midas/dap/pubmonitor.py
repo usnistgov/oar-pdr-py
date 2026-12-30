@@ -124,8 +124,6 @@ class MIDASPublishingMonitor(LocalPublishingMonitor):
             self.log.error("%s not authorized to update status of %s; has it really be submitted yet?",
                            str(self.projsvc.user), sipid)
         else:
-            if self.projsvc.dbcli.notifier:
-                self.projsrv.dbcli.notifier.notify(f"proj-publish,{self.dbcli._projcol},{prec.name}")
             if state == pstatus.PUBLISHED:
                 # clean-up
                 # self.projsvc.delete()
