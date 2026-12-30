@@ -671,7 +671,13 @@ class JobRunner:
                 # capture output from the job and feed it into our logger
                 buffer = []
                 while True:
-                    line = await proc.stdout.readline()
+                    line = None
+                    try:
+                        line = await proc.stdout.readline()
+                    except asyncio.exceptions.LimitOverrunError as ex:
+                        # asyncio has a 64 KiB limit
+                        line = await reader.readexactly(ex.consumed)
+                        line += "..."
                     if not line:
                         break
                     line = line.decode('utf8')
