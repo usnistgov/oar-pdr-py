@@ -124,7 +124,7 @@ class TestProjectService(test.TestCase):
             self.project.create_record("devious\"><script>alert(42)</script>")
 
         prec = self.project.create_record('allowed ("but twisted")')
-        self.assertEquals(prec.name, 'allowed ("but twisted")')
+        self.assertEqual(prec.name, 'allowed ("but twisted")')
 
 
     def test_create_record(self):

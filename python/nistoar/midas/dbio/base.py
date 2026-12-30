@@ -896,17 +896,17 @@ class ProjectRecord(ProtectedRecord):
         by having saved the record, which they all must do anyway.
         """
         super(ProjectRecord, self).save(_need_perm)
+        self._notify_state_change(self.status.state)
 
-        if self.status.state == self._notified_state:
+    def _notify_state_change(self, state):
+        if not self._cli or not self._cli.notifier or state == self._notified_state:
             # an ordinary save: ACLs, a rename, metadata.  Nothing to announce.
             return
-        self._notified_state = self.status.state
 
-        if not (self._cli and self._cli.notifier):
-            return
+        self._notified_state = state
         try:
             self._cli.notifier.notify(
-                f"proj-status,{self._cli.project},{self.id},{self.status.state},{self.name}")
+                f"proj-status,{self._cli.project},{self.id},{state},{self.name}")
         except Exception as ex:
             # a notification is an aside; it must never turn a saved record into a failed one
             logging.getLogger(__name__).warning("Could not announce %s state change: %s",
@@ -1556,6 +1556,8 @@ class DBClient(ABC):
             return False
 
         self._delete_from(self._projcoll, id)
+        g._notify_state_change("deleted")
+            
         return True
 
     def record_action(self, act: Action, coll: str = None):

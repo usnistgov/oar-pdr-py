@@ -32,6 +32,30 @@ class TestRecordNotifications(test.TestCase):
         self.notifier = RecordingNotifier()
         self.cli.notifier = self.notifier
 
+    def test_notify_state_change(self):
+        rec = self.cli.create_record("My Record")
+        rec._notify_state_change("goobed")
+        self.assertEqual(len(self.notifier.messages), 2)
+        fields = self.notifier.messages[-1].split(",")
+        self.assertEqual(fields[0], "proj-status")
+        self.assertEqual(fields[1], "dap")
+        self.assertEqual(fields[2], rec.id)
+        self.assertEqual(fields[3], "goobed")
+        self.assertEqual(fields[4], "My Record")
+
+    def test_notify_on_delete(self):
+        rec = self.cli.create_record("My Record")
+
+        self.cli.delete_record(rec.id)
+
+        self.assertEqual(len(self.notifier.messages), 2)
+        fields = self.notifier.messages[-1].split(",")
+        self.assertEqual(fields[0], "proj-status")
+        self.assertEqual(fields[1], "dap")
+        self.assertEqual(fields[2], rec.id)
+        self.assertEqual(fields[3], "deleted")
+        self.assertEqual(fields[4], "My Record")
+
     def test_creating_a_record_announces_only_the_creation(self):
         # a new record is already in the EDIT state when it is constructed, so saving it
         # is not a transition and must not add a second message beside proj-create
