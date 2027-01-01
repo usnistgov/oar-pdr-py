@@ -85,6 +85,7 @@ class BasicScannerTest(test.TestCase):
 
         self.cli = sim.SimMIDASFileManagerService(self.config)
         self.id = "mdst:YYY1"
+        self.spnm = "mdst_YYY1"
         self.sp = self.cli.create_space_for(self.id, 'ava1')
         with open(self.sp.root_dir/self.sp.uploads_folder/'junk', 'w') as fd:
             pass
@@ -148,7 +149,7 @@ class BasicScannerTest(test.TestCase):
         content['contents'] = self.scanner.init_scannable_content()
         self.assertEqual(content['scan_id'], "fred")
         self.assertEqual(content['space_id'], self.sp.id)
-        self.assertEqual(content['fm_space_path'], '/'.join([self.sp.id,self.sp.id]))
+        self.assertEqual(content['fm_space_path'], '/'.join([self.spnm,self.spnm]))
         self.assertGreater(content['scan_time'], 0)
         self.assertEqual(len(content['contents']), 3)
         self.assertEqual(content['contents'][0]['path'], "junk")
@@ -163,7 +164,7 @@ class BasicScannerTest(test.TestCase):
         c = self.scanner.fast_scan(content)
         self.assertEqual(c['scan_id'], "fred")
         self.assertEqual(c['space_id'], self.sp.id)
-        self.assertEqual(c['fm_space_path'], '/'.join([self.sp.id,self.sp.id]))
+        self.assertEqual(c['fm_space_path'], '/'.join([self.spnm,self.spnm]))
         self.assertEqual(len(c['contents']), 3)
         self.assertEqual(c['contents'][0]['path'], "TRASH")
         self.assertEqual(c['contents'][1]['path'], "TRASH/oops")
@@ -182,7 +183,7 @@ class BasicScannerTest(test.TestCase):
         c = self.scanner.slow_scan(c)
         self.assertEqual(c['scan_id'], "fred")
         self.assertEqual(c['space_id'], self.sp.id)
-        self.assertEqual(c['fm_space_path'], '/'.join([self.sp.id,self.sp.id]))
+        self.assertEqual(c['fm_space_path'], '/'.join([self.spnm,self.spnm]))
         self.assertEqual(len(c['contents']), 3)
         self.assertEqual(c['contents'][0]['path'], "TRASH")
         self.assertEqual(c['contents'][1]['path'], "TRASH/oops")
@@ -220,7 +221,7 @@ class BasicScannerTest(test.TestCase):
             c = json.load(fd)
         self.assertEqual(c['scan_id'], "fred")
         self.assertEqual(c['space_id'], self.sp.id)
-        self.assertEqual(c['fm_space_path'], '/'.join([self.sp.id,self.sp.id]))
+        self.assertEqual(c['fm_space_path'], '/'.join([self.spnm,self.spnm]))
         self.assertEqual(len(c['contents']), 3)
         self.assertEqual(c['contents'][0]['path'], "TRASH")
         self.assertEqual(c['contents'][1]['path'], "TRASH/oops")
@@ -251,7 +252,7 @@ class BasicScannerTest(test.TestCase):
 
         self.assertEqual(rep['scan_id'], scanid)
         self.assertEqual(rep['space_id'], self.sp.id)
-        self.assertEqual(rep['fm_space_path'], '/'.join([self.sp.id,self.sp.id]))
+        self.assertEqual(rep['fm_space_path'], '/'.join([self.spnm,self.spnm]))
 #        self.assertEqual(len(rep['contents']), 1)
         self.assertEqual(len(rep['contents']), 4)  # need to fix
         self.assertEqual(rep['contents'][3]['path'], "junk")
