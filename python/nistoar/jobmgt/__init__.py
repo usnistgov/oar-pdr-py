@@ -673,11 +673,13 @@ class JobRunner:
                 while True:
                     line = None
                     try:
-                        line = await proc.stdout.readline()
+                        line = await proc.stdout.readuntil()
+                    except asyncio.exceptions.IncompleteReadError as ex:
+                        line = ex.partial
                     except asyncio.exceptions.LimitOverrunError as ex:
                         # asyncio has a 64 KiB limit
                         line = await reader.readexactly(ex.consumed)
-                        line += "..."
+                        line += b"..."
                     if not line:
                         break
                     line = line.decode('utf8')

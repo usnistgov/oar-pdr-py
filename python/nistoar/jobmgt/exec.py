@@ -99,6 +99,12 @@ def main(args):
                 lev = config._log_levels_byname.get(str(lev), lev)
             logging.getLogger().setLevel(lev)
 
+            if cfg.get('loglevelsfor'):
+                for nm, lev in cfg.get('loglevelsfor').items():
+                    if not isinstance(lev, int):
+                        lev = config._log_levels_byname.get(str(lev), lev)
+                    logging.getLogger(nm).setLevel(lev)
+
         if not job.info.get('execmodule'):
             msg = "Execution Module missing from job file"
             logging.getLogger("jobexec").error(msg)
