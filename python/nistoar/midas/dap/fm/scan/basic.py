@@ -103,8 +103,8 @@ class BasicScanner(UserSpaceScannerBase):
             scanroot = content_md.get('fm_space_path', self.sp.uploads_davpath)
             self.ensure_registered(scanroot)
 
-        update_files_lim = 10
-        update_size_lim = 10000000 # 10 MB
+        update_files_lim = 50
+        update_size_lim = 100000000 # 100 MB
         size_left = update_size_lim
         files_left = update_files_lim
         for fmd in content_md.get('contents', []):
