@@ -1675,8 +1675,10 @@ class DAPService(ProjectService):
                 prec.file_space['action'] = 'sync'
                 if files.fm_summary.get('syncing') == "syncing":
                     # a scan is still in progress, so just get the latests updates; don't start a new scan
+                    self.log.debug("syning in progress; just pulling back the latest metadata")
                     prec.file_space.update(files.update_metadata())
                 else:
+                    self.log.debug("requuesting a new file scan")
                     prec.file_space.update(files.update_hierarchy())  # may raise FileManagerException
                 prec.save()
         return prec.to_dict().get('file_space', {})

@@ -770,8 +770,12 @@ class FMSpace:
     def scan_report_filename_for(self, scanid):
         """
         return the name of scan report file in the space's system folder corresponding to 
-        a given scan identifier.
+        a given scan identifier.  A special identifier 'last' will return the name of the 
+        file containing tha last good scan file.  
         """
+        if scanid == 'last':
+            from .scan import GOOD_SCAN_FILE
+            return GOOD_SCAN_FILE
         return self._scan_report_tmpl % scanid
 
     def save_scan_metadata(self, scan_id, md):

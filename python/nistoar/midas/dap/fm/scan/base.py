@@ -502,7 +502,8 @@ class UserSpaceScanDriver:
             cfg = {
                 'service': self.space.svc.cfg,
                 'factory': scanfactname,
-                'scandir': str(self.scanq.qdir)
+                'scandir': str(self.scanq.qdir),
+                'loglevelsfor': { 'webdav3': 'INFO', 'urllib3': 'INFO' }
             }
             self.scanq.submit(self.space.id, [scan_id], cfg)
 
