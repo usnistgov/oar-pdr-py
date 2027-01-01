@@ -50,7 +50,6 @@ class LegacyNPSFeedbackHandler(HandlerWithJSON):
         except (ValueError, TypeError) as ex:
             if self.log.isEnabledFor(logging.DEBUG):
                 self.log.error("Failed to parse input: %s", str(ex))
-                self.log.debug("\n%s", body)
             raise FatalError(400, "Input not parseable as JSON",
                              "Input document is not parse-able as JSON: "+str(ex))
 
@@ -75,7 +74,7 @@ class LegacyNPSFeedbackHandler(HandlerWithJSON):
                 # interpret a missing response as indicating that the review has started
                 self._svc.apply_external_review(id, self.system_name, "in progress", id)
 
-            elif input.get('reviewResponse'):
+            elif input.get('reviewResponse') is True:
                 # review is approved
                 self._svc.approve(id, self.system_name, id)
 
