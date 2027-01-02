@@ -171,7 +171,7 @@ paths:
             The request was accepted and a DMP record was created.  The response will include the
             identifier assigned to the DMP.
           content:
-            "applicaiton/json":
+            "application/json":
               schema:
                 "$ref": "#/components/schemas/ProjectRecord"
         "400":

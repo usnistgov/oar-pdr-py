@@ -76,7 +76,7 @@ class ProjectRecordHandler(DBIOHandler):
         :param Callable start_resp:  the WSGI start-response function used to send the response
         :param Agent     who:  the authenticated user making the request.
         :param str      path:  the relative path to be handled by this handler; typically, some starting
-                               portion of the original request path has been stripped away to handle
+                               portion of the original request path has been stripped away to
                                produce this value.
         :param dict   config:  the handler's configuration; if not provided, the inherited constructor
                                will extract the configuration from ``svcapp``.  Normally, the constructor

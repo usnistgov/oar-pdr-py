@@ -95,10 +95,10 @@ def define_prog_opts(progname: str, description: str=None, epilog: str=None, par
                         help="the base URL for the PDP service to use.  It should include the API "
                              "convention (e.g. pdp0, pdp1) unless -C is also used.")
     parser.add_argument("-C", "--convention", "--conv", metavar="NAME", type=str, dest="conv",
-                        help="a label identifying the PDP API convention to use (where thhe default "
+                        help="a label identifying the PDP API convention to use (where the default "
                              "is controlled by the configuration)")
     parser.add_argument("-x", "--cert-name", metavar="NAME", type=str, dest="xname",
-                        help="a basename for the X.509 client certificate to use as identtity "+
+                        help="a basename for the X.509 client certificate to use as identity "+
                              "credentials.  This command will look for files named NAME.key and "+
                              "NAME.crt in the directory given by the OAR_CRED_DIR environment variable "+
                              "(which defaults to $HOME/.ssh).  Ignored if -X is used.")

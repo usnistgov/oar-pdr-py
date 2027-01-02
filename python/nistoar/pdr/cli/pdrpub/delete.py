@@ -43,7 +43,7 @@ def load_into(subparser: argparse.ArgumentParser, current_dests: list=None, as_c
     p.add_argument("sip", metavar="DIRorJSONFILE", type=str, nargs='?',
                    help="the path to the local representation of the SIP.  If the name ends "+
                         "with '.json', it refers a single NERDm JSON file with DIRorJSONFILE. "+
-                        "Otherwise, it must refer to an SIP metadat bag directory.  "+
+                        "Otherwise, it must refer to an SIP metadata bag directory.  "+
                         "If not provided, --sipid must be specified.")
     p.add_argument("-I", "--sipid", metavar="SIPID", type=str, dest="sipid",
                    help="the identifier that the publishing services knows the SIP by.  Provided "+
@@ -76,8 +76,8 @@ def execute(args, config: Mapping=None, log: Logger=None):
             args.sipid = nerd.get("pdr:sipid")
             if not args.sipid:
                 raise CommandFailure(args.cmd, f"{args.sip}: it appears this SIP has not been "+
-                                     "commited to the server, yet;\n  won't attempt to delete "+
-                                     "(conisder -I)")
+                                     "committed to the server, yet;\n  won't attempt to delete "+
+                                     "(consider -I)")
         elif args.sipid:
             log.warning("%s: Local SIP does not exist; using SIP-ID: %s", args.sip, args.sipid)
         else:
