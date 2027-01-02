@@ -512,6 +512,8 @@ class SpacePermsResource(Resource):
 
         except FileManagerResourceNotFound as ex:
             return not_found("Requested space not found", "request scan report")
+        except FileManagerOpConflict as ex:
+            return make_error_response(str(ex), 409, "updating permissions")
         except FileManagerScanException as ex:
             current_app.logger.error(str(ex))
             return server_error()

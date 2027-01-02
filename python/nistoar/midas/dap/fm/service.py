@@ -25,6 +25,7 @@ from webdav3.exceptions import WebDavException
 
 from .clients import NextcloudApi, FMWebDAVClient
 from .exceptions import *
+from .windows_permissions import WindowsPermissionsIntegration
 from nistoar.base.config import merge_config, ConfigurationException
 from nistoar.pdr.utils import read_json, write_json
 from nistoar.pdr import def_etc_dir
@@ -75,6 +76,14 @@ class MIDASFileManagerService:
         (str) _optional_.  the path to a X.509 CA certificate bundle used to verify the nextcloud 
         server's site certificate.  This is needed only if the required CA certs are not installed 
         into the OS.  If provided, this parameter will be passed is as a default for the API clients.
+    ``windows_permissions``
+        (dict) _optional_.  configuration for the Windows Permissions Manager batch-file integration.
+        Omit this section or set ``enabled`` to False to disable the integration without creating or
+        writing the batch file.  When the section is provided, ``enabled`` defaults to True, and
+        ``batch_file_path`` and ``path_prefix`` are required when enabled.  Commands write
+        ``path_prefix`` plus the path relative to ``local_storage_root_dir``, using Windows path
+        separators.  The Windows Permissions Manager owns the base root that ``path_prefix`` is
+        resolved under.
     """
 
     def __init__(self, config: Mapping, log: Logger=None,
@@ -126,6 +135,15 @@ class MIDASFileManagerService:
         self.wdcli = wdcli
 
         self.space_name_pats = [re.compile(p) for p in self.cfg.get('space_name_patterns', ['_'])]
+        self.winperms = None
+        if 'windows_permissions' in self.cfg:
+            wpcfg = self.cfg['windows_permissions']
+            if not isinstance(wpcfg, Mapping) or wpcfg.get('enabled', True) is not False:
+                self.winperms = WindowsPermissionsIntegration.from_config(
+                    wpcfg,
+                    self.log.getChild('windows_permissions'),
+                    self._root_dir,
+                )
 
     def make_webdav_client(self, generic_url: str=None, _override=None):
         """
@@ -319,9 +337,16 @@ class MIDASFileManagerService:
         if foruser != self._adminuser:
             # self.nccli.set_user_permissions(foruser, PERM_READ, space.root_davpath)
             # space.set_permissions_for(space.system_folder, userid, PERM_READ)
-            space.set_permissions_for(space.uploads_folder, foruser, PERM_ALL)
+            space.set_permissions_for(space.uploads_folder, foruser, PERM_ALL, sync_windows=False)
 
         space._set_creator(foruser)  # side-effect: sets the uploads directory file id
+        space.sync_windows_permissions_for(
+            space.uploads_folder,
+            foruser,
+            PERM_ALL,
+            event_type="record_creation",
+            is_owner=True,
+        )
 
         # preload the space with files
         self._preload(space, foruser)
@@ -719,41 +744,95 @@ class FMSpace:
         return PERM_NONE
 
     def get_permissions(self, resource: str):
-        """
-        return permissions for all known users set on the specified resource.  This uses 
-        :py:meth:`get_known_users` to generate a dictionary of users to permissions.
-
-        :param str resource:  the path to the resource relative to the space's root folder
-        :return:  a dictionary whose keys are user IDs and values are the integer-valued 
-                  permissions assigned to each.
-        """
-        out = {}
-        for userid in self.get_known_users():
-            try:
-                out[userid] = self.get_permissions_for(resource, userid)
-            except Exception as ex:
-                self.log.warning("Trouble accessing permissions for user %s: %s", userid, str(ex))
+        """Return every known user's permissions on a resource"""
+        out = {
+            userid: self.get_permissions_for(resource, userid)
+            for userid in self.get_known_users()
+        }
 
         if not out and self.creator:
-            raise FileManagerException("Failed to generate permissions on " + resource)
+            raise FileManagerException(
+                "Failed to generate permissions on " + resource
+            )
 
         return out
-        
 
-    def set_permissions_for(self, resource: str, userid: str, perm: int):
+    def set_permissions_for(self, resource: str, userid: str, perm: int,
+                            sync_windows: bool = True,
+                            event_type: str = "permission_update",
+                            is_owner: bool = False):
+        """Assign permissions, or remove the user's share for PERM_NONE."""
+        if perm not in perm_name:
+            raise ValueError(f"perm: code not recognized/supported: {perm}")
+
+        if perm == PERM_NONE and userid == self.creator:
+            raise FileManagerOpConflict(
+                "Cannot remove the file-space creator's permissions"
+            )
+
+        target = self.root_davpath + '/' + resource
+
+        if perm == PERM_NONE:
+            # Query first: a retry may find that Nextcloud was already
+            # updated before a previous Windows batch append failed.
+            if self.get_permissions_for(resource, userid) != PERM_NONE:
+                # Delete the share to remove this user's direct Nextcloud access.
+                self.svc.nccli.delete_user_permissions(userid, target)
+
+                if self.get_permissions_for(resource, userid) != PERM_NONE:
+                    raise FileManagerException(
+                        f"Nextcloud still reports a share for {userid} on {target}"
+                    )
+
+            # Preserve the known-user entry so permission queries report None.
+            self._add_user(userid)
+        else:
+            self.svc.ensure_user(userid)
+            self._add_user(userid)
+            self.svc.nccli.set_user_permissions(userid, perm, target)
+
+        if sync_windows:
+            self.sync_windows_permissions_for(
+                resource, userid, perm, event_type, is_owner
+            )
+
+    def sync_windows_permissions_for(self, resource: str, userid: str, perm: int,
+                                     event_type: str = "permission_update",
+                                     is_owner: bool = False):
         """
-        assign the permission level on the specified resource to the given user
-
-        :param str resource:  the path to the resource relative to the space's root folder
-        :param str   userid:  the id of the user of interest
-        :param int     perm:  the permission level code to set
+        Append the Windows permissions command for the resulting permission on a resource.
         """
         if perm not in perm_name:
             raise ValueError(f"perm: code not recognized/supported: {perm}")
 
-        self.svc.ensure_user(userid)
-        self._add_user(userid)
-        self.svc.nccli.set_user_permissions(userid, perm, self.root_davpath+'/'+resource)
+        if self.svc.winperms is None:
+            return
+
+        relpath = self._storage_relative_path_for(resource)
+        return self.svc.winperms.set_record_permission(
+            self.id,
+            relpath,
+            userid,
+            perm_name[perm],
+            is_owner,
+            event_type,
+        )
+
+    def _storage_relative_path_for(self, resource: str):
+        """
+        Return a path relative to this service's local storage root.
+
+        For example, if local_storage_root_dir is /data/nc/oar_api/files, this returns a value like
+        mds3:0001/mds3:0001.  The Windows permissions integration prefixes this with its configured
+        shared-drive-relative path_prefix before writing the batch command.
+        """
+        if not resource:
+            return self.root_davpath
+
+        resource = str(resource).strip('/')
+        if resource.startswith(self.root_davpath+'/'):
+            return resource
+        return "/".join([self.root_davpath, resource])
 
     def _add_user(self, userid):
         """
@@ -937,4 +1016,3 @@ class FMSpace:
             pass
         except Exception as ex:
             raise FileManagerScanException("Apparently failed to delete report from space: "+str(ex))
-
